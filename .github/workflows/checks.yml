@@ -43,7 +43,7 @@ jobs:
           python-version: ${{ matrix.versions || matrix.python }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.10"
+          version: "0.13.13"
       - name: Check the locked core environment and run model-free tests
         env:
           PYTHON_VERSIONS: ${{ matrix.versions || matrix.python }}
@@ -70,7 +70,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.10"
+          version: "0.13.13"
           python-version: "3.11"
       - name: Install optional packages and check dependency consistency
         run: |
