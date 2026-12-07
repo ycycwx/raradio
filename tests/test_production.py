@@ -55,6 +55,14 @@ class ProductionTests(unittest.TestCase):
         self.prod.approve_demo()
         self.assertEqual(self.project.run()['remaining'], 0)
 
+    def test_advance_reports_progress_after_generating_demo(self):
+        self.prepare()
+        result = self.prod.advance()
+        self.assertEqual(result['phase'], 'demo')
+        self.assertTrue(result['demo']['samples'])
+        self.assertEqual(result['counts'], self.project.status()['counts'])
+        self.assertEqual(result['remaining'], self.project.status()['remaining'])
+
     def test_advance_limit_returns_generation_with_no_review_needed(self):
         self.prepare()
         self.prod.plan({'mode': 'single-voice', 'require_demo': False})

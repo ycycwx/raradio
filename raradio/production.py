@@ -307,6 +307,7 @@ class Production:
         if plan.get('require_demo', True) and (not demo.get('approved') or stale):
             if not demo or stale:
                 demo = self.demo()
+                result.update(self.project.status())
             return dict(result, phase='demo', demo=demo)
         result = self.project.run(limit=limit)
         if result['counts'].get('READY', 0):
