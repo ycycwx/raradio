@@ -111,6 +111,8 @@ can explicitly choose `require_demo:false` for unattended production. Continue
 ordinary ready work while uncertain segments remain pending; complete export
 still requires every segment to be done.
 
+When `advance --limit N` leaves ready segments, it returns `phase: generation` and exits 2. Run it again to continue. The `review` phase means the remaining segments need attention.
+
 ## Repair by playback time and recover a version
 
 ```sh
@@ -141,6 +143,8 @@ or translate prose incidentally. `--instruct` requires a compatible voice. A
 different `--seed` can be requested for a new delivery; a repair without options
 increments the current seed. Repeating an explicit seed
 does not guarantee a different result. Waveform QA is not pronunciation checking.
+
+Both `adopt` and `repair --adopt` return `adopted: true` after saving a correction. The `export.status` field is `not_requested` before the first export, `refreshed` after publishing, or `pending` with an error and exit 2 if publishing needs attention. Fix the reported issue and rerun `adopt WORK CANDIDATE_ID` to refresh the export from current project state. Retrying a completed adoption preserves the published export revision.
 
 Production history records annotations, casting, render overrides and audio
 references. `history --pin ID` protects a version; `--unpin ID` removes that

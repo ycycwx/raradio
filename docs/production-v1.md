@@ -80,6 +80,8 @@ at a budget, casting, capabilities, demo or review gate. Failed commands exit 1,
 Changing a plan invalidates pending jobs, not completed human or automatic work.
 Legacy `analyze --reanalyze` explicitly redoes automatic annotations.
 
+When `advance --limit N` leaves ready segments, it returns `phase: generation` and exits 2. Run it again to continue. The `review` phase means the remaining segments need attention.
+
 Hidden mode redacts the casting proposal. Low-level source, segments, cast and
 export maps still contain full book details. Reviewers and agents must not expose
 those wholesale to a spoiler-sensitive listener. Model instructions preserve
@@ -188,6 +190,8 @@ unchanged segment audio, but currently rebuilds all chapter files. `locate
 --revision ID` uses a saved export map after current timing changes. Old pre-production
 exports lack a source-bound map; re-export before using timestamp lookup. A split
 source segment requires re-location instead of guessing a replacement ID.
+
+Both `adopt` and `repair --adopt` return `adopted: true` after saving a correction. The `export.status` field is `not_requested` before the first export, `refreshed` after publishing, or `pending` with an error and exit 2 if publishing needs attention. Fix the reported issue and rerun `adopt WORK CANDIDATE_ID` to refresh the export from current project state. Retrying a completed adoption preserves the published export revision.
 
 History stores metadata and references, not complete audio copies. Current, previous
 complete and pinned revisions are protected. A partial restore preserves current

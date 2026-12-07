@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from .production import Production, demo_current
+from .production import Production
 
 
 COMMANDS = ('plan', 'annotate', 'casting', 'demo', 'approve-demo', 'locate',
@@ -89,10 +89,12 @@ def dispatch(project, args):
     if name == 'locate':
         return prod.locate(manifest=args.manifest, revision=args.revision, chapter=args.chapter, at=args.at, text=args.text), 0
     if name == 'repair':
-        return prod.repair(args.segment, speaker=args.speaker, emotion=args.emotion,
-                           reading_text=args.reading_text, instruct=args.instruct, seed=args.seed, adopt=args.adopt), 0
+        result = prod.repair(args.segment, speaker=args.speaker, emotion=args.emotion,
+                             reading_text=args.reading_text, instruct=args.instruct, seed=args.seed, adopt=args.adopt)
+        return result, 2 if result.get('export', {}).get('status') == 'pending' else 0
     if name == 'adopt':
-        return prod.adopt(args.candidate), 0
+        result = prod.adopt(args.candidate)
+        return result, 2 if result['export']['status'] == 'pending' else 0
     if name == 'history':
         if args.pin and args.unpin:
             raise ValueError('Choose --pin or --unpin')
@@ -101,21 +103,5 @@ def dispatch(project, args):
         return prod.restore(args.revision, args.segment), 0
     if name == 'clean':
         return prod.clean(args.candidate_bytes, args.apply, history=args.history), 0
-    from .capabilities import require_preflight
-    require_preflight(project)
-    result = prod.annotate(args.max_calls, args.chapter)
-    rows = project.segments()
-    if result['pending_review'] or any(r['status'] == 'PENDING_PARSE' for r in rows):
-        return dict(result, phase='annotation'), 2
-    cast = project.casting()
-    if any(not c.get('confirmed') or not c.get('voice') for c in cast['characters'].values()):
-        return dict(result, phase='casting'), 2
-    plan = prod.plan()
-    demo = prod._read('demo', {})
-    stale = not demo_current(project, demo)
-    if plan.get('require_demo', True) and (not demo.get('approved') or stale):
-        if not demo or stale:
-            demo = prod.demo()
-        return dict(result, phase='demo', demo=demo), 2
-    result = project.run(limit=args.limit)
-    return dict(result, phase='review' if result['remaining'] else 'complete'), 2 if result['remaining'] else 0
+    result = prod.advance(max_calls=args.max_calls, chapter=args.chapter, limit=args.limit)
+    return result, 0 if result['phase'] == 'complete' else 2

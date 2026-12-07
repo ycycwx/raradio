@@ -547,30 +547,33 @@ class BookProject:
         return result
 
     def export(self, destination, pause_ms=180, backends=None):
+        with self._write() as db:
+            return self._export_locked(db, destination, pause_ms, backends)
+
+    def _export_locked(self, db, destination, pause_ms, backends=None):
         from .audio import export_chapters
         from .backends import get_backend
         from .capabilities import qwen_revision
 
-        with self._write() as db:
-            cast = self.casting()
-            instances = dict(backends or {})
-            model_revisions = {}
-            self._refresh(db, cast)
-            for row in db.execute("SELECT * FROM segments"):
-                if row["status"] != "DONE" or not self._valid_audio(row):
-                    raise ValueError(f"Cannot export: segment {row['id']} is incomplete or audio changed")
-                profile = self._voice(Segment(**json.loads(row["payload"])), cast)
-                if profile.backend not in instances:
-                    instances[profile.backend] = get_backend(profile.backend)
-                fingerprint = self._render_fingerprint(
-                    row["input_key"], instances[profile.backend].version, qwen_revision(profile, model_revisions))
-                if row["fingerprint"] != fingerprint:
-                    raise ValueError(f"Cannot export: model or backend changed for {row['id']}; run generation to refresh")
-            paths = export_chapters(self.segments(), self.root, Path(destination), pause_ms=pause_ms)
-            from .production import exists, put
-            if exists(db):
-                manifest = json.loads((Path(destination) / 'manifest.json').read_text(encoding='utf-8'))
-                with db:
-                    db.execute('INSERT OR REPLACE INTO export_maps VALUES (?,?)', (manifest['revision'], _json(manifest)))
-                    put(db, 'last_export', {'destination': str(Path(destination).resolve()), 'pause_ms': pause_ms})
-            return paths
+        cast = self.casting()
+        instances = dict(backends or {})
+        model_revisions = {}
+        self._refresh(db, cast)
+        for row in db.execute("SELECT * FROM segments"):
+            if row["status"] != "DONE" or not self._valid_audio(row):
+                raise ValueError(f"Cannot export: segment {row['id']} is incomplete or audio changed")
+            profile = self._voice(Segment(**json.loads(row["payload"])), cast)
+            if profile.backend not in instances:
+                instances[profile.backend] = get_backend(profile.backend)
+            fingerprint = self._render_fingerprint(
+                row["input_key"], instances[profile.backend].version, qwen_revision(profile, model_revisions))
+            if row["fingerprint"] != fingerprint:
+                raise ValueError(f"Cannot export: model or backend changed for {row['id']}; run generation to refresh")
+        paths = export_chapters(self.segments(), self.root, Path(destination), pause_ms=pause_ms)
+        from .production import exists, put
+        if exists(db):
+            manifest = json.loads((Path(destination) / 'manifest.json').read_text(encoding='utf-8'))
+            with db:
+                db.execute('INSERT OR REPLACE INTO export_maps VALUES (?,?)', (manifest['revision'], _json(manifest)))
+                put(db, 'last_export', {'destination': str(Path(destination).resolve()), 'pause_ms': pause_ms})
+        return paths
