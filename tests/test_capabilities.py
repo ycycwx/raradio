@@ -272,6 +272,24 @@ class CapabilityTests(unittest.TestCase):
         with patch.dict('os.environ', {'HF_HUB_CACHE': str(hub), 'HF_HUB_OFFLINE': '1'}), self.runtime() as requests:
             yield ref, requests
 
+    def test_injected_renderer_receives_inspected_model_before_synthesis(self):
+        from raradio.backends import ToneBackend
+
+        project_root = self.project.root
+
+        class PinnedRenderer(ToneBackend):
+            def prepare_model(self, model, revision, project_root):
+                self.selection = (model, revision, project_root)
+
+            def synthesize(self, text, voice, emotion, output):
+                if getattr(self, 'selection', None) != (voice.model, 'a' * 40, project_root):
+                    raise ValueError('Renderer needs the preflighted revision')
+                super().synthesize(text, voice, emotion, output)
+
+        with self.changing_hub_revision():
+            result = self.project.run(backends={'mlx': PinnedRenderer()})
+        self.assertEqual(result['remaining'], 0)
+
     def test_hub_revision_change_invalidates_only_affected_audio(self):
         with self.changing_hub_revision() as (ref, requests):
             self.assertEqual(self.project.run()['remaining'], 0)
@@ -337,7 +355,7 @@ class CapabilityTests(unittest.TestCase):
 
 class ModelMetadataTests(unittest.TestCase):
     def test_remote_config_uses_cache_in_offline_mode_and_does_not_guess_name(self):
-        from raradio.capabilities import read_model_config, qwen_capabilities
+        from raradio.qwen import read_model_config, qwen_capabilities
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / 'models--example--Qwen-1.7B'
             revision = 'a' * 40

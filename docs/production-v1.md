@@ -33,7 +33,7 @@ narrative identities separate. It is not a guarantee that a model understands a
 plot correctly. Full details are opt-in. A one-chapter run cannot prove long-book
 attribution, performance or speech quality.
 
-IndexTTS 2.5 is also available as `indextts-mlx`, combining reference cloning and explicit emotion vectors with optimized inference. See [setup, profile fields and cache cleanup](indextts.md). Changes to sampled inputs, model files or backend versions invalidate demo approval. Repair candidates retain their input identity and reject changed models.
+This experimental branch provides IndexTTS 2.5 as `indextts-mlx`, combining reference cloning and explicit emotion vectors with optimized inference. See [setup, profile fields and cache cleanup](indextts.md). Changes to sampled inputs, model files or backend versions invalidate demo approval. Repair candidates retain their input identity and reject changed models.
 
 ## CLI walkthrough
 
@@ -81,6 +81,8 @@ when annotation remains, even if no audio has been requested. `advance` exits 2
 at a budget, casting, capabilities, demo or review gate. Failed commands exit 1, interruption 130.
 Changing a plan invalidates pending jobs, not completed human or automatic work.
 Legacy `analyze --reanalyze` explicitly redoes automatic annotations.
+
+When `advance --limit N` leaves ready segments, it returns `phase: generation` and exits 2. Run it again to continue. The `review` phase means the remaining segments need attention.
 
 Hidden mode redacts the casting proposal. Low-level source, segments, cast and
 export maps still contain full book details. Reviewers and agents must not expose
@@ -190,6 +192,8 @@ unchanged segment audio, but currently rebuilds all chapter files. `locate
 --revision ID` uses a saved export map after current timing changes. Old pre-production
 exports lack a source-bound map; re-export before using timestamp lookup. A split
 source segment requires re-location instead of guessing a replacement ID.
+
+Both `adopt` and `repair --adopt` return `adopted: true` after saving a correction. The `export.status` field is `not_requested` before the first export, `refreshed` after publishing, or `pending` with an error and exit 2 if publishing needs attention. Fix the reported issue and rerun `adopt WORK CANDIDATE_ID` to refresh the export from current project state. Retrying a completed adoption preserves the published export revision.
 
 History stores metadata and references, not complete audio copies. Current, previous
 complete and pinned revisions are protected. A partial restore preserves current

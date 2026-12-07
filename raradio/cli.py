@@ -157,10 +157,10 @@ def _doctor(profile="core", base_url="http://localhost:11434", model="qwen3:14b"
         except (OSError, ValueError, KeyError, TypeError, importlib.metadata.PackageNotFoundError) as exc:
             expected = None
             mlx_hint = (f"Cannot determine the pinned mlx-audio version: {exc}. "
-                        "Restore raradio's dependency metadata and run `sh setup.sh mlx` from the source checkout.")
+                        f"Restore raradio's dependency metadata and run `sh setup.sh {profile}` from the source checkout.")
         else:
             mlx_hint = (
-                f"From the raradio source checkout run `sh setup.sh mlx`. Expected mlx-audio {expected}."
+                f"From the raradio source checkout run `sh setup.sh {profile}`. Expected mlx-audio {expected}."
                 if supported else
                 "MLX speech is only supported on the platform described by the mlx_platform check."
             )

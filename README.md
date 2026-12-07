@@ -31,7 +31,7 @@ sh setup.sh mlx
 sh run.sh setup
 ```
 
-For reference cloning **with emotion control**, use `sh setup.sh indextts` and the [IndexTTS production guide](https://github.com/ycycwx/raradio/blob/main/docs/indextts.md). It installs raradio’s pinned blossomstack MLX engine alongside Qwen. Existing IndexTTS voices use the same model paths, casting and demo workflow.
+On the `codex/indextts-experiment` branch, `sh setup.sh indextts` installs the experimental IndexTTS engine alongside Qwen. Use a short audition to assess reference cloning and emotion control for your cast. See the [IndexTTS experiment guide](docs/indextts.md).
 
 Start with `single-voice`: it reads narration and dialogue with one voice and **does not need Ollama**. The TTS model downloads from Hugging Face on the first speech generation and is cached afterward. Add Ollama only if you want raradio's built-in automatic multi-character analysis:
 

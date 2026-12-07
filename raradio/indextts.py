@@ -15,6 +15,8 @@ import warnings
 import wave
 import weakref
 
+from .models import ModelInspection
+
 ENGINE_REVISION = '78e83f12e1a3fb41a008d4f00918565eae96ef48'
 ENGINE_REPOSITORY = 'https://github.com/blossomstack/mlx-indextts'
 OPTIMIZATION_VERSION = 'blossom-native-metal-compiled-v1'
@@ -274,9 +276,25 @@ class IndexTTSBackend:
         self._model_files = ExitStack()
         weakref.finalize(self, self._model_files.close)
 
-    def bind_model(self, path, fingerprint): self._bound[path] = fingerprint
+    @staticmethod
+    def inspect_model(model):
+        info = model_info(model)
+        return ModelInspection(info['fingerprint'], dict(info, runtime=runtime_status()))
 
-    def bind_project(self, root): self._cache_dir = Path(root)/'speaker-cache'/'indextts-v1'
+    @staticmethod
+    def inspect_voice(voice, emotion, expressive, model):
+        info = model.metadata
+        details = dict(info, source_revision=info['revision'],
+                       optimization=voice.options.get('optimization', 'compiled'))
+        issues = voice_issues(voice, emotion, info)
+        runtime = info['runtime']
+        if not runtime['ready']:
+            issues.append({'code': 'runtime', 'message': runtime['hint']})
+        return details, issues
+
+    def prepare_model(self, model_path, revision, project_root):
+        self._bound[model_path] = revision
+        self._cache_dir = Path(project_root) / 'speaker-cache' / 'indextts-v1'
 
     def _load(self, voice, info):
         state = runtime_status()

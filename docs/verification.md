@@ -50,6 +50,10 @@ Do not upload reference recordings without permission to publish them; choose sh
 
 ## Recorded validation scope
 
+### Limited runs and export recovery
+
+A CLI exercise using only the bundled Skill and help generated five original segments with diagnostic tones. After approving a one-segment audition, four limited advances reported three, two, one and zero segments remaining. A blocked export returned a pending adoption receipt. Retrying the same candidate after restoring the destination refreshed the export. A further retry preserved the chapter WAV, SRT, manifest and playlist byte for byte.
+
 ### Capability decisions — 2026-10-29
 
 All 215 model-free tests passed with `ResourceWarning` treated as an error.
@@ -160,3 +164,7 @@ passed audio QA and produced 21.08 seconds of mono PCM16 at 24 kHz. The longest
 consecutive near-silent run was 0.7 seconds (100 ms RMS windows at or below
 0.003). Both offline ASR systems reached the final sentence. This check covers
 the missing-audio regression on that passage.
+
+## Experimental adapter integration
+
+The branch passed 241 model-free tests under Python 3.11 and 3.14. All three optional Metal tests passed separately under Python 3.11. An offline CLI run inspected the local IndexTTS 2.5 model and synthesized one original sentence, exporting 49,598 frames of 24 kHz mono PCM16. The installed IndexTTS engine matched the pinned revision and critical file hashes. The shared environment still had MLX-Audio 0.6.8 against the 0.6.9 pin, and Qwen inference and perceptual quality were outside this check.

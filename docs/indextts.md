@@ -2,12 +2,14 @@
 
 English | [简体中文](indextts.zh-CN.md)
 
-The `indextts-mlx` production backend preserves reference voice cloning and explicit
+The experimental `indextts-mlx` backend preserves reference voice cloning and explicit
 emotion vectors. It uses the pinned [blossomstack MLX engine](https://github.com/blossomstack/mlx-indextts/tree/78e83f12e1a3fb41a008d4f00918565eae96ef48)
 with native MLX reference encoding, fused attention and a Metal vocoder. The default
 `compiled` profile adds device padding and compiled CFM on the loaded instance.
 It shares the existing casting, demo approval, resume, repair and export commands.
 There is no additional chat model or provider account.
+
+On this branch the shared render cache uses the local model fingerprint as its revision. The original prototype at `7f6d5a6` included it in the voice input key. Existing cast files and reference recordings still work. On the first run from the new branch, generate a fresh demo, approve it after listening, rerender affected IndexTTS segments and recreate any pending IndexTTS repair candidates. Use a copy of an existing work directory when comparing the two versions.
 
 ## Prepare the runtime and local weights
 

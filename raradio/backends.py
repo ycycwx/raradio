@@ -11,8 +11,8 @@ import sys
 from typing import Iterable, Protocol
 import wave
 
-from .models import VoiceProfile
-from .capabilities import delivery_inputs, qwen_capabilities
+from .models import ModelInspection, VoiceProfile
+from . import qwen
 
 
 class Backend(Protocol):
@@ -52,6 +52,15 @@ class ToneBackend:
 
     version = "tone-diagnostic-v1"
 
+    @staticmethod
+    def inspect_model(model):
+        return ModelInspection()
+
+    @staticmethod
+    def inspect_voice(voice, emotion, expressive, model):
+        return dict(variant='diagnostic', size=None, emotion_control=False, instruction_control=False,
+                    note='Diagnostic tones only; no speech or emotion is produced'), []
+
     def synthesize(
         self, text: str, voice: VoiceProfile, emotion: str, output: Path
     ) -> None:
@@ -84,7 +93,19 @@ class MlxBackend:
             package_version = "not-installed"
         self.version = f"mlx-qwen3-pcm16-v3/mlx-audio-{package_version}"
 
-    def bind_model(self, model_path, revision):
+    @staticmethod
+    def inspect_model(model):
+        config = qwen.read_model_config(model)
+        return ModelInspection(config.get('_raradio_revision'), config)
+
+    @staticmethod
+    def inspect_voice(voice, emotion, expressive, model):
+        config = model.metadata
+        caps = qwen.qwen_capabilities(config)
+        requires_emotion = expressive or emotion.strip().lower() not in ('', 'neutral')
+        return caps, qwen.voice_issues(voice, config, caps, requires_emotion)
+
+    def prepare_model(self, model_path, revision, project_root):
         """Use the exact config revision inspected before this batch."""
         self._model_revisions[model_path] = revision
 
@@ -125,14 +146,14 @@ class MlxBackend:
             raise ValueError("Voice temperature must be finite and non-negative")
         if voice.emotion_mode not in {"strict", "reference", "skip"}:
             raise ValueError("Voice emotion_mode must be 'strict', 'reference' or 'skip'")
-        voice, emotion = delivery_inputs(voice, emotion)
+        voice, emotion = qwen.delivery_inputs(voice, emotion)
         core, model = self._load(voice.model)
         if getattr(model, "model_type", None) != "qwen3_tts":
             raise ValueError("MLX adapter supports Qwen3-TTS models only")
         model_type = model.config.tts_model_type
         if model_type not in {"base", "custom_voice"}:
             raise ValueError("MLX adapter supports Base and CustomVoice models only")
-        caps = qwen_capabilities({'model_type': model.model_type, 'tts_model_type': model_type,
+        caps = qwen.qwen_capabilities({'model_type': model.model_type, 'tts_model_type': model_type,
                                   'tts_model_size': getattr(model.config, 'tts_model_size', None)})
         languages = {language.lower() for language in model.get_supported_languages()}
         if voice.language.lower() not in languages:
@@ -217,12 +238,16 @@ class MlxBackend:
         _write_pcm(output, samples())
 
 
-def get_backend(name: str) -> Backend:
+def get_backend_type(name: str):
     if name == "tone":
-        return ToneBackend()
+        return ToneBackend
     if name == "mlx":
-        return MlxBackend()
+        return MlxBackend
     if name == 'indextts-mlx':
         from .indextts import IndexTTSBackend
-        return IndexTTSBackend()
+        return IndexTTSBackend
     raise ValueError(f"Unknown TTS backend: {name!r}")
+
+
+def get_backend(name: str) -> Backend:
+    return get_backend_type(name)()

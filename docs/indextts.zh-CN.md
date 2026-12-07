@@ -2,10 +2,12 @@
 
 [English](indextts.md) | 简体中文
 
-正式后端 `indextts-mlx` 同时保留参考声音克隆与显式情绪向量，使用固定版本的
+实验后端 `indextts-mlx` 同时保留参考声音克隆与显式情绪向量，使用固定版本的
 [blossomstack MLX 引擎](https://github.com/blossomstack/mlx-indextts/tree/78e83f12e1a3fb41a008d4f00918565eae96ef48)，
 启用原生 MLX 参考编码、融合注意力和 Metal 声码器。默认的 `compiled` 模式还在当前模型实例上启用设备端补边和 CFM 编译。
 沿用现有配音、demo 确认、续跑、修复与导出命令，不增加聊天模型或服务账户。
+
+本分支将本地模型指纹用作合成缓存的模型版本。原始原型 `7f6d5a6` 将它写在声音输入标识中。已有配音文件和参考录音可继续使用。首次切换后，重新生成试听并在听过后确认，重新生成受影响的 IndexTTS 片段和待采纳的 IndexTTS 修订候选。对比两个版本时可使用原工作目录的副本。
 
 ## 准备环境与本地权重
 

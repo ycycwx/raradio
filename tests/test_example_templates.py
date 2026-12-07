@@ -62,7 +62,7 @@ def model_runtime():
                 "talker_config": {"spk_id": {"serena": 3066, "vivian": 3065, "ryan": 3061},
                                   "codec_language_id": {"chinese": 2055, "english": 2050}}}
 
-    with patch.dict(sys.modules, modules), patch("raradio.capabilities.read_model_config", side_effect=config):
+    with patch.dict(sys.modules, modules), patch("raradio.qwen.read_model_config", side_effect=config):
         yield requests
 
 

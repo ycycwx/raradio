@@ -55,6 +55,55 @@ class ProductionTests(unittest.TestCase):
         self.prod.approve_demo()
         self.assertEqual(self.project.run()['remaining'], 0)
 
+    def test_advance_reports_progress_after_generating_demo(self):
+        self.prepare()
+        result = self.prod.advance()
+        self.assertEqual(result['phase'], 'demo')
+        self.assertTrue(result['demo']['samples'])
+        self.assertEqual(result['counts'], self.project.status()['counts'])
+        self.assertEqual(result['remaining'], self.project.status()['remaining'])
+
+    def test_advance_limit_returns_generation_with_no_review_needed(self):
+        self.prepare()
+        self.prod.plan({'mode': 'single-voice', 'require_demo': False})
+        run = subprocess.run([sys.executable, '-m', 'raradio', 'advance', str(self.project.root),
+                              '--limit', '1'], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 2, run.stderr)
+        self.assertEqual(self.project.review(), [])
+        self.assertEqual(json.loads(run.stdout)['phase'], 'generation')
+        self.assertEqual(self.prod.advance()['phase'], 'complete')
+
+    def test_adoption_can_retry_only_the_failed_export_after_cleanup(self):
+        self.finish()
+        target = self.project.segments()[0]['id']
+        manifest = self.base / 'out' / 'manifest.json'
+        original = manifest.read_bytes()
+        note = self.base / 'out' / 'notes.txt'
+        note.write_text('Keep my notes')
+        def cli(*args):
+            result = subprocess.run([sys.executable, '-m', 'raradio', args[0],
+                                     str(self.project.root), *args[1:]], capture_output=True, text=True)
+            self.assertTrue(result.stdout, result.stderr)
+            return result.returncode, json.loads(result.stdout)
+
+        code, candidate = cli('repair', target, '--reading-text', '门前下着小雨。', '--adopt')
+        self.assertEqual(code, 2)
+        self.assertTrue(candidate['adopted'])
+        self.assertEqual(candidate['export']['status'], 'pending')
+        self.assertEqual(manifest.read_bytes(), original)
+        segments = self.project.segments()
+        self.assertEqual(segments[0]['audio_sha'], candidate['sha256'])
+        self.prod.clean(candidate_bytes=0, apply=True)
+        note.rename(self.base / 'notes.txt')
+        code, receipt = cli('adopt', candidate['id'])
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt['export']['status'], 'refreshed')
+        published = manifest.read_bytes()
+        self.assertEqual(json.loads(published)['chapters'][0]['segments'][0]['sha256'], candidate['sha256'])
+        self.assertEqual(cli('adopt', candidate['id'])[0], 0)
+        self.assertEqual(manifest.read_bytes(), published)
+        self.assertEqual(self.project.segments(), segments)
+
     def test_timestamp_repair_adoption_restore_preserves_other_audio(self):
         self.finish()
         before = self.project.segments()

@@ -93,7 +93,7 @@ def demo_current(project, demo, model_revisions=None):
 
 def _demo_inputs(project, samples, model_revisions):
     from .backends import get_backend
-    from .capabilities import qwen_revision
+    from .capabilities import resolve_revision
     cast, digests, versions = project.casting(), {}, {}
     model_revisions = {} if model_revisions is None else model_revisions
     ids = {sample['id'] for sample in samples}
@@ -108,7 +108,7 @@ def _demo_inputs(project, samples, model_revisions):
         if voice.backend not in versions:
             versions[voice.backend] = get_backend(voice.backend).version
         identity = (row['id'], project._input_key(segment, voice, digests), versions[voice.backend])
-        revision = qwen_revision(voice, model_revisions)
+        revision = resolve_revision(voice, model_revisions)
         inputs.append((*identity, revision) if revision else identity)
     if len(inputs) != len(ids) or not ids:
         raise ValueError('Demo samples are missing')
@@ -291,6 +291,29 @@ class Production:
                     pending_review=sum(j['review_needed'] and 'review' not in j and
                                        all(s['id'] in pending for s in j['request']['segments']) for j in jobs))
 
+    def advance(self, max_calls=20, chapter=None, limit=None):
+        from .capabilities import require_preflight
+        require_preflight(self.project)
+        result = self.annotate(max_calls, chapter)
+        rows = self.project.segments()
+        if result['pending_review'] or any(r['status'] == 'PENDING_PARSE' for r in rows):
+            return dict(result, phase='annotation')
+        cast = self.project.casting()
+        if any(not c.get('confirmed') or not c.get('voice') for c in cast['characters'].values()):
+            return dict(result, phase='casting')
+        plan = self.plan()
+        demo = self._read('demo', {})
+        stale = not demo_current(self.project, demo)
+        if plan.get('require_demo', True) and (not demo.get('approved') or stale):
+            if not demo or stale:
+                demo = self.demo()
+                result.update(self.project.status())
+            return dict(result, phase='demo', demo=demo)
+        result = self.project.run(limit=limit)
+        if result['counts'].get('READY', 0):
+            return dict(result, phase='generation')
+        return dict(result, phase='review' if result['remaining'] else 'complete')
+
     def casting(self, pool=None):
         cast = self.project.casting()
         plan = self.plan()
@@ -373,7 +396,7 @@ class Production:
                                                'status': r['status']} for r in samples],
                 'signature': _hash([(r['id'], r['audio_sha']) for r in samples]),
                 'cast_hash': _hash(self.project.casting())}
-        demo['inputs'] = _demo_inputs(self.project, demo['samples'], generation['qwen_revisions'])
+        demo['inputs'] = _demo_inputs(self.project, demo['samples'], generation['model_revisions'])
         with self.project._write() as db, db:
             put(db, 'demo', demo)
         return demo
@@ -393,9 +416,12 @@ class Production:
 
     def history(self):
         with self.project._write() as db:
-            current = capture(self.project, db)
-            return {'current': current, 'previous': get(db, 'previous_revision'),
-                    'revisions': [dict(r) for r in db.execute('SELECT id,created,pinned FROM revisions ORDER BY created DESC')]}
+            return self._history(db)
+
+    def _history(self, db):
+        current = capture(self.project, db)
+        return {'current': current, 'previous': get(db, 'previous_revision'),
+                'revisions': [dict(r) for r in db.execute('SELECT id,created,pinned FROM revisions ORDER BY created DESC')]}
 
     def pin(self, revision, pinned=True):
         with self.project._write() as db, db:
@@ -474,7 +500,7 @@ class Production:
     def repair(self, identifier, *, speaker=None, emotion=None, reading_text=None, instruct=None, seed=None, adopt=False):
         from .audio import inspect_wav
         from .backends import get_backend
-        from .capabilities import bind_models, qwen_revision, qwen_revisions, require_preflight
+        from .capabilities import inspected_revisions, prepare_model, require_preflight
         row, token = self._target(identifier)
         segment = Segment(**json.loads(row['payload']))
         if segment.parse_issues:
@@ -499,9 +525,8 @@ class Production:
             profile = replace(profile, seed=settings['seed'])
         capability_report = require_preflight(self.project, request=(profile, segment.emotion))
         backend = get_backend(profile.backend)
-        bind_models(backend, capability_report, project=self.project)
         input_key = self.project._input_key(segment, profile, settings=settings)
-        model_revision = qwen_revision(profile, qwen_revisions(capability_report))
+        model_revision = prepare_model(backend, profile, inspected_revisions(capability_report), self.root)
         candidate_id = uuid.uuid4().hex
         directory = self.root / 'candidates'
         directory.mkdir(exist_ok=True)
@@ -530,7 +555,8 @@ class Production:
             (directory / (candidate_id + '-preview.wav')).unlink(missing_ok=True)
             raise
         if adopt:
-            self.adopt(candidate_id)
+            receipt = self.adopt(candidate_id)
+            data.update(adopted=receipt['adopted'], export=receipt['export'])
         self.clean(candidate_bytes=self.plan().get('candidate_bytes', 1_000_000_000), apply=True,
                    keep_candidate=candidate_id)
         return data
@@ -557,41 +583,59 @@ class Production:
                         out.writeframesraw(block)
 
     def adopt(self, identifier):
-        from .backends import get_backend
-        from .capabilities import qwen_revision
+        receipt_key = 'adoption:' + identifier
         with self.project._write() as db:
-            row = db.execute('SELECT data,adopted FROM candidates WHERE id=?', (identifier,)).fetchone()
-            if not row or row['adopted']:
-                raise ValueError('Unknown or already adopted candidate')
-            data = json.loads(row['data'])
-            old, token = self._target(data['segment'])
-            if token != data['base']:
-                raise ValueError('Candidate is stale; inspect current decisions and generate another')
-            path = self._candidate_path(data['audio'])
-            if not path.is_file() or _digest(path) != data['sha256']:
-                raise ValueError('Candidate audio is missing or changed')
-            segment = Segment(**data['payload'])
-            profile = self.project._voice(segment, self.project.casting(), settings=data['settings'])
-            backend = get_backend(profile.backend)
-            if backend.version != data['backend_version']:
-                raise ValueError('Candidate backend changed; regenerate')
-            key = self.project._input_key(segment, profile, settings=data['settings'])
-            model_revision = qwen_revision(profile, {})
-            if data.get('input_key') != key or data.get('model_revision') != model_revision:
-                raise ValueError('Candidate inputs or model changed; regenerate')
-            fingerprint = self.project._render_fingerprint(key, backend.version, model_revision)
-            relative = 'audio/' + fingerprint + '-' + data['sha256'][:16] + '.wav'
-            destination = self.root / relative
-            _copy_reference(path, destination, data['sha256'])
-            with db:
-                db.execute('INSERT OR REPLACE INTO render_settings VALUES (?,?)', (segment.id, _json(data['settings'])))
-                db.execute("""UPDATE segments SET payload=?,reviewed=?,analyzed=1,status='DONE',
-                    input_key=?,fingerprint=?,audio_path=?,audio_sha=?,qa=?,issue='',attempts=0,accepted=0 WHERE id=?""",
-                    (_json(data['payload']), int(old['reviewed'] or data['attribution']), key, fingerprint, relative,
-                     data['sha256'], _json(data['qa']), segment.id))
-                db.execute('UPDATE candidates SET adopted=1 WHERE id=?', (identifier,))
-        self._refresh_export()
-        return self.history()
+            export = get(db, receipt_key)
+            if export is None:
+                row = db.execute('SELECT data,adopted FROM candidates WHERE id=?', (identifier,)).fetchone()
+                if not row:
+                    raise ValueError('Unknown candidate')
+                with db:
+                    if not row['adopted']:
+                        self._apply_candidate(db, json.loads(row['data']))
+                        db.execute('UPDATE candidates SET adopted=1 WHERE id=?', (identifier,))
+                    target = get(db, 'last_export')
+                    export = dict(target, status='pending') if target else {'status': 'not_requested'}
+                    put(db, receipt_key, export)
+            if export['status'] == 'pending':
+                try:
+                    self.project._export_locked(db, export['destination'], export['pause_ms'])
+                except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+                    export = dict(export, error=str(exc))
+                else:
+                    export = {'status': 'refreshed', 'destination': export['destination']}
+                with db:
+                    put(db, receipt_key, export)
+            return dict(self._history(db), candidate=identifier, adopted=True, export=export)
+
+    def _apply_candidate(self, db, data):
+        from .backends import get_backend
+        from .capabilities import resolve_revision
+
+        old, token = self._target(data['segment'])
+        if token != data['base']:
+            raise ValueError('Candidate is stale; inspect current decisions and generate another')
+        path = self._candidate_path(data['audio'])
+        if not path.is_file() or _digest(path) != data['sha256']:
+            raise ValueError('Candidate audio is missing or changed')
+        segment = Segment(**data['payload'])
+        profile = self.project._voice(segment, self.project.casting(), settings=data['settings'])
+        backend = get_backend(profile.backend)
+        if backend.version != data['backend_version']:
+            raise ValueError('Candidate backend changed; regenerate')
+        key = self.project._input_key(segment, profile, settings=data['settings'])
+        model_revision = resolve_revision(profile, {})
+        if data.get('input_key') != key or data.get('model_revision') != model_revision:
+            raise ValueError('Candidate inputs or model changed; regenerate')
+        fingerprint = self.project._render_fingerprint(key, backend.version, model_revision)
+        relative = 'audio/' + fingerprint + '-' + data['sha256'][:16] + '.wav'
+        destination = self.root / relative
+        _copy_reference(path, destination, data['sha256'])
+        db.execute('INSERT OR REPLACE INTO render_settings VALUES (?,?)', (segment.id, _json(data['settings'])))
+        db.execute("""UPDATE segments SET payload=?,reviewed=?,analyzed=1,status='DONE',
+            input_key=?,fingerprint=?,audio_path=?,audio_sha=?,qa=?,issue='',attempts=0,accepted=0 WHERE id=?""",
+            (_json(data['payload']), int(old['reviewed'] or data['attribution']), key, fingerprint, relative,
+             data['sha256'], _json(data['qa']), segment.id))
 
     def _candidate_path(self, value):
         path = Path(value).resolve()
@@ -616,11 +660,11 @@ class Production:
                 else:
                     files.extend(p for p in paths if p.is_file())
                     remove_ids.append(cid)
-            expired = []
             if speaker_cache:
                 cache = self.root / 'speaker-cache' / 'indextts-v1'
                 if not cache.is_symlink() and not cache.parent.is_symlink():
                     files.extend(p for p in cache.glob('*.npz') if p.is_file() and not p.is_symlink())
+            expired = []
             if history:
                 protected = {get(db, 'current_revision'), get(db, 'previous_revision')}
                 states = [snapshot(self.project, db)]

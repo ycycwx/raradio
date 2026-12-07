@@ -32,7 +32,7 @@ sh setup.sh mlx
 sh run.sh setup
 ```
 
-需要**参考声音克隆与情绪控制同时生效**时，使用 `sh setup.sh indextts`，参见 [IndexTTS 正式流程](https://github.com/ycycwx/raradio/blob/main/docs/indextts.zh-CN.md)。此命令同时安装固定版本的 blossomstack MLX 引擎和 Qwen 支持。已有 IndexTTS 声音继续使用原模型路径、人物配音和 demo 确认流程。
+在 `codex/indextts-experiment` 实验分支上，`sh setup.sh indextts` 会同时安装 IndexTTS 实验引擎和 Qwen 支持。先用短样试听评估角色音色与情绪控制。详见 [IndexTTS 实验指南](docs/indextts.zh-CN.md)。
 
 建议先选择 `single-voice`：旁白和对白都由一个声音朗读，**不需要 Ollama**。TTS 模型会在第一次生成语音时从 Hugging Face 下载，之后复用缓存。只有想使用 raradio 内置的多角色自动分析时，才需要增加 Ollama：
 

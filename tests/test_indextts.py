@@ -96,14 +96,22 @@ class IndexTests(unittest.TestCase):
         with self.assertRaises(ValueError): delivery(replace(profile,options={'emotion_map':{'neutral':{'calm':float('nan')}}}), 'neutral')
 
     def test_model_and_optimization_changes_invalidate_audio_identity(self):
+        from raradio.backends import ToneBackend
+
         self.configure()
-        from raradio.models import Segment
-        segment=Segment(**{k:v for k,v in self.project.segments()[0].items() if k in Segment.__dataclass_fields__})
-        profile=self.project._voice(segment,self.project.casting())
-        first=self.project._input_key(segment,profile)
-        (self.model/'gpt.safetensors').write_bytes(b'new weights')
-        self.assertNotEqual(first,self.project._input_key(segment,profile))
-        self.assertNotEqual(self.project._input_key(segment,profile),self.project._input_key(segment,replace(profile,options={'optimization':'baseline'})))
+        with patch('raradio.indextts.runtime_status', return_value={'ready': True}):
+            backends = {'indextts-mlx': ToneBackend()}
+            def generate():
+                self.assertEqual(self.project.run(backends=backends)['remaining'], 0)
+                return [r['audio_path'] for r in self.project.segments()]
+
+            original = generate()
+            self.assertEqual(generate(), original)
+            (self.model / 'gpt.safetensors').write_bytes(b'new weights')
+            revised = generate()
+            self.assertNotEqual(revised, original)
+            self.configure(options={'optimization': 'baseline'})
+            self.assertNotEqual(generate(), revised)
 
     def test_missing_auxiliary_file_is_rejected_before_generation(self):
         self.configure()
@@ -133,6 +141,18 @@ class IndexTests(unittest.TestCase):
         first = model_info(self.model)['fingerprint']
         (self.model/'reference-stats.safetensors').write_bytes(b'updated native stats')
         self.assertNotEqual(first, model_info(self.model)['fingerprint'])
+
+    def test_doctor_repair_keeps_the_experimental_profile(self):
+        from raradio.cli import _doctor
+
+        with patch('platform.system', return_value='Darwin'), patch('platform.machine', return_value='arm64'), \
+             patch('platform.mac_ver', return_value=('14.0', (), 'arm64')), \
+             patch('raradio.cli._pinned_mlx_audio_version', return_value='test-pin'), \
+             patch('raradio.indextts.runtime_status', return_value={'ready': True, 'hint': ''}):
+            result = _doctor('indextts')
+        check = next(item for item in result['checks'] if item['name'] == 'mlx_audio')
+        self.assertFalse(check['ok'])
+        self.assertIn('sh setup.sh indextts', check['hint'])
 
     def test_doctor_rejects_same_version_with_different_git_revision(self):
         from raradio import indextts

@@ -245,14 +245,7 @@ class BookProject:
     def _input_key(self, segment, profile, reference_digests=None, settings=None):
         profile_data = asdict(profile)
         if not profile.options:
-            profile_data.pop('options')  # Preserve legacy cache identities.
-        if profile.backend == 'indextts-mlx':
-            from .indextts import model_info
-            reference_digests = {} if reference_digests is None else reference_digests
-            identity = ('indextts-model', profile.model)
-            if identity not in reference_digests:
-                reference_digests[identity] = model_info(profile.model)['fingerprint']
-            profile_data['model_fingerprint'] = reference_digests[identity]
+            profile_data.pop('options')  # Preserve existing tone and Qwen cache identities.
         if profile.reference_audio:
             reference_digests = {} if reference_digests is None else reference_digests
             if profile.reference_audio not in reference_digests:
@@ -299,6 +292,8 @@ class BookProject:
 
     def configure(self, cast, base_dir=None, expected_cast_hash=None):
         """Replace the reviewed cast; copy reference media into the portable project."""
+        from .backends import get_backend_type
+
         cast = json.loads(_json(cast))
         if not isinstance(cast, dict) or not isinstance(cast.get("characters"), dict) or not isinstance(cast.get("voices"), dict):
             raise ValueError("Cast requires characters and voices objects")
@@ -321,16 +316,15 @@ class BookProject:
                 value = getattr(profile, field)
                 if value is not None and not isinstance(value, str):
                     raise ValueError(f"Invalid voice {voice_id}: {field} must be a string or null")
-            if profile.backend not in ("tone", "mlx", "indextts-mlx"):
-                raise ValueError(f"Unknown backend: {profile.backend}")
+            get_backend_type(profile.backend)
             if not isinstance(profile.options, dict):
                 raise ValueError('Voice options must be an object')
-            if profile.backend != 'indextts-mlx' and profile.options:
-                raise ValueError('This backend does not accept voice options')
             if profile.backend == 'indextts-mlx':
                 from .indextts import validate_options
                 validate_options(profile)
-                data['model'] = str((base_dir / profile.model).expanduser().resolve())
+                data['model'] = str((base_dir / Path(profile.model).expanduser()).resolve())
+            elif profile.options:
+                raise ValueError('This backend does not accept voice options')
             if type(profile.seed) is not int:
                 raise ValueError(f"Invalid voice {voice_id}: seed must be an integer")
             if type(profile.speed) not in (int, float) or not 0 < profile.speed < math.inf:
@@ -476,7 +470,7 @@ class BookProject:
         from .audio import inspect_wav
         from .backends import get_backend
         from .production import check_demo, read_settings
-        from .capabilities import bind_models, qwen_revision, qwen_revisions, require_preflight
+        from .capabilities import inspected_revisions, prepare_model, resolve_revision, require_preflight
 
         if max_attempts < 1 or (limit is not None and limit < 1):
             raise ValueError("limit and max_attempts must be positive")
@@ -484,7 +478,7 @@ class BookProject:
         processed = 0
         with self._write() as db:
             capability_report = require_preflight(self, db)
-            model_revisions = qwen_revisions(capability_report)
+            model_revisions = inspected_revisions(capability_report)
             if not _demo:
                 check_demo(self, model_revisions)
             cast = self.casting()
@@ -498,7 +492,7 @@ class BookProject:
                     if profile.backend not in instances:
                         instances[profile.backend] = get_backend(profile.backend)
                     fingerprint = self._render_fingerprint(
-                        row["input_key"], instances[profile.backend].version, qwen_revision(profile, model_revisions))
+                        row["input_key"], instances[profile.backend].version, resolve_revision(profile, model_revisions))
                     if row["fingerprint"] != fingerprint or not self._valid_audio(row):
                         db.execute("""UPDATE segments SET status='READY',fingerprint=NULL,
                             audio_path=NULL,audio_sha=NULL,attempts=0,issue='',qa='{}',accepted=0 WHERE id=?""", (row["id"],))
@@ -512,9 +506,9 @@ class BookProject:
                 if profile.backend not in instances:
                     instances[profile.backend] = get_backend(profile.backend)
                 backend = instances[profile.backend]
-                bind_models(backend, capability_report, project=self)
+                revision = prepare_model(backend, profile, model_revisions, self.root)
                 fingerprint = self._render_fingerprint(
-                    row["input_key"], backend.version, qwen_revision(profile, model_revisions))
+                    row["input_key"], backend.version, revision)
                 processed += 1
                 attempts = row["attempts"] if row["fingerprint"] == fingerprint else 0
                 if profile.reference_audio:
@@ -560,34 +554,37 @@ class BookProject:
                         db.execute("UPDATE segments SET status='FAILED' WHERE id=?", (row["id"],))
         result = self.status()
         if _demo:
-            result['qwen_revisions'] = model_revisions
+            result['model_revisions'] = model_revisions
         return result
 
     def export(self, destination, pause_ms=180, backends=None):
+        with self._write() as db:
+            return self._export_locked(db, destination, pause_ms, backends)
+
+    def _export_locked(self, db, destination, pause_ms, backends=None):
         from .audio import export_chapters
         from .backends import get_backend
-        from .capabilities import qwen_revision
+        from .capabilities import resolve_revision
 
-        with self._write() as db:
-            cast = self.casting()
-            instances = dict(backends or {})
-            model_revisions = {}
-            self._refresh(db, cast)
-            for row in db.execute("SELECT * FROM segments"):
-                if row["status"] != "DONE" or not self._valid_audio(row):
-                    raise ValueError(f"Cannot export: segment {row['id']} is incomplete or audio changed")
-                profile = self._voice(Segment(**json.loads(row["payload"])), cast)
-                if profile.backend not in instances:
-                    instances[profile.backend] = get_backend(profile.backend)
-                fingerprint = self._render_fingerprint(
-                    row["input_key"], instances[profile.backend].version, qwen_revision(profile, model_revisions))
-                if row["fingerprint"] != fingerprint:
-                    raise ValueError(f"Cannot export: model or backend changed for {row['id']}; run generation to refresh")
-            paths = export_chapters(self.segments(), self.root, Path(destination), pause_ms=pause_ms)
-            from .production import exists, put
-            if exists(db):
-                manifest = json.loads((Path(destination) / 'manifest.json').read_text(encoding='utf-8'))
-                with db:
-                    db.execute('INSERT OR REPLACE INTO export_maps VALUES (?,?)', (manifest['revision'], _json(manifest)))
-                    put(db, 'last_export', {'destination': str(Path(destination).resolve()), 'pause_ms': pause_ms})
-            return paths
+        cast = self.casting()
+        instances = dict(backends or {})
+        model_revisions = {}
+        self._refresh(db, cast)
+        for row in db.execute("SELECT * FROM segments"):
+            if row["status"] != "DONE" or not self._valid_audio(row):
+                raise ValueError(f"Cannot export: segment {row['id']} is incomplete or audio changed")
+            profile = self._voice(Segment(**json.loads(row["payload"])), cast)
+            if profile.backend not in instances:
+                instances[profile.backend] = get_backend(profile.backend)
+            fingerprint = self._render_fingerprint(
+                row["input_key"], instances[profile.backend].version, resolve_revision(profile, model_revisions))
+            if row["fingerprint"] != fingerprint:
+                raise ValueError(f"Cannot export: model or backend changed for {row['id']}; run generation to refresh")
+        paths = export_chapters(self.segments(), self.root, Path(destination), pause_ms=pause_ms)
+        from .production import exists, put
+        if exists(db):
+            manifest = json.loads((Path(destination) / 'manifest.json').read_text(encoding='utf-8'))
+            with db:
+                db.execute('INSERT OR REPLACE INTO export_maps VALUES (?,?)', (manifest['revision'], _json(manifest)))
+                put(db, 'last_export', {'destination': str(Path(destination).resolve()), 'pause_ms': pause_ms})
+        return paths
