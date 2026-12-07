@@ -143,7 +143,10 @@ class BookProject:
             try:
                 with closing(sqlite3.connect(self.root / "state.sqlite3")) as db:
                     db.row_factory = sqlite3.Row
+                    from .production import capture
+                    capture(self, db)
                     yield db
+                    capture(self, db)
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
@@ -224,7 +227,7 @@ class BookProject:
                                [[record[field] for field in fields] for record in records])
         return self.status()
 
-    def _voice(self, segment, cast):
+    def _voice(self, segment, cast, settings=None):
         character = cast["characters"].get(segment.speaker_id)
         if not character or not character.get("confirmed"):
             raise ValueError("speaker: confirm the character and assign a voice")
@@ -233,17 +236,36 @@ class BookProject:
             raise ValueError("speaker: voice profile is missing")
         data = dict(cast["voices"][profile_id])
         data.setdefault("language", self.metadata.get("default_language", "Chinese"))
+        if settings is None:
+            from .production import read_settings
+            settings = read_settings(self, segment.id)
+        data.update({k: v for k, v in settings.items() if k in ("instruct", "seed")})
         return VoiceProfile(id=profile_id, **data)
 
-    def _input_key(self, segment, profile, reference_digests=None):
+    def _input_key(self, segment, profile, reference_digests=None, settings=None):
         profile_data = asdict(profile)
+        if not profile.options:
+            profile_data.pop('options')  # Preserve legacy cache identities.
+        if profile.backend == 'indextts-mlx':
+            from .indextts import model_info
+            reference_digests = {} if reference_digests is None else reference_digests
+            identity = ('indextts-model', profile.model)
+            if identity not in reference_digests:
+                reference_digests[identity] = model_info(profile.model)['fingerprint']
+            profile_data['model_fingerprint'] = reference_digests[identity]
         if profile.reference_audio:
             reference_digests = {} if reference_digests is None else reference_digests
             if profile.reference_audio not in reference_digests:
                 reference_digests[profile.reference_audio] = _digest(self.root / profile.reference_audio)
             profile_data["reference_sha256"] = reference_digests[profile.reference_audio]
-        return hashlib.sha256(_json({"text": segment.text, "speaker": segment.speaker_id,
-                                    "emotion": segment.emotion, "voice": profile_data}).encode()).hexdigest()
+        inputs = {"text": segment.text, "speaker": segment.speaker_id,
+                  "emotion": segment.emotion, "voice": profile_data}
+        if settings is None:
+            from .production import read_settings
+            settings = read_settings(self, segment.id)
+        if settings:
+            inputs["render_settings"] = settings
+        return hashlib.sha256(_json(inputs).encode()).hexdigest()
 
     def _refresh(self, db, cast):
         reference_digests = {}
@@ -275,7 +297,7 @@ class BookProject:
                     db.execute("UPDATE segments SET status='READY', attempts=0, issue='' WHERE id=?", (row["id"],))
         db.commit()
 
-    def configure(self, cast, base_dir=None):
+    def configure(self, cast, base_dir=None, expected_cast_hash=None):
         """Replace the reviewed cast; copy reference media into the portable project."""
         cast = json.loads(_json(cast))
         if not isinstance(cast, dict) or not isinstance(cast.get("characters"), dict) or not isinstance(cast.get("voices"), dict):
@@ -299,8 +321,16 @@ class BookProject:
                 value = getattr(profile, field)
                 if value is not None and not isinstance(value, str):
                     raise ValueError(f"Invalid voice {voice_id}: {field} must be a string or null")
-            if profile.backend not in ("tone", "mlx"):
+            if profile.backend not in ("tone", "mlx", "indextts-mlx"):
                 raise ValueError(f"Unknown backend: {profile.backend}")
+            if not isinstance(profile.options, dict):
+                raise ValueError('Voice options must be an object')
+            if profile.backend != 'indextts-mlx' and profile.options:
+                raise ValueError('This backend does not accept voice options')
+            if profile.backend == 'indextts-mlx':
+                from .indextts import validate_options
+                validate_options(profile)
+                data['model'] = str((base_dir / profile.model).expanduser().resolve())
             if type(profile.seed) is not int:
                 raise ValueError(f"Invalid voice {voice_id}: seed must be an integer")
             if type(profile.speed) not in (int, float) or not 0 < profile.speed < math.inf:
@@ -326,6 +356,10 @@ class BookProject:
             if not isinstance(aliases, list) or any(not isinstance(alias, str) or not alias.strip() for alias in aliases):
                 raise ValueError("Character aliases must be a list of nonempty strings")
         with self._write() as db:
+            if expected_cast_hash is not None:
+                from .production import _hash
+                if _hash(self.casting()) != expected_cast_hash:
+                    raise ValueError('Casting document is stale; export it again')
             for source, destination, digest in references:
                 _copy_reference(source, destination, digest)
             _atomic_json(self.root / "cast.json", cast)
@@ -431,15 +465,28 @@ class BookProject:
         except OSError:
             return False
 
-    def run(self, backends=None, limit=None, max_attempts=3, on_event=None):
+    @staticmethod
+    def _render_fingerprint(input_key, backend_version, model_revision):
+        identity = input_key + backend_version
+        if model_revision:
+            identity += "/model-revision:" + model_revision
+        return hashlib.sha256(identity.encode()).hexdigest()
+
+    def run(self, backends=None, limit=None, max_attempts=3, on_event=None, segment_ids=None, _demo=False):
         from .audio import inspect_wav
         from .backends import get_backend
+        from .production import check_demo, read_settings
+        from .capabilities import bind_models, qwen_revision, qwen_revisions, require_preflight
 
         if max_attempts < 1 or (limit is not None and limit < 1):
             raise ValueError("limit and max_attempts must be positive")
         instances = dict(backends or {})
         processed = 0
         with self._write() as db:
+            capability_report = require_preflight(self, db)
+            model_revisions = qwen_revisions(capability_report)
+            if not _demo:
+                check_demo(self, model_revisions)
             cast = self.casting()
             self._refresh(db, cast)
             with db:
@@ -450,11 +497,14 @@ class BookProject:
                     profile = self._voice(Segment(**json.loads(row["payload"])), cast)
                     if profile.backend not in instances:
                         instances[profile.backend] = get_backend(profile.backend)
-                    fingerprint = hashlib.sha256((row["input_key"] + instances[profile.backend].version).encode()).hexdigest()
+                    fingerprint = self._render_fingerprint(
+                        row["input_key"], instances[profile.backend].version, qwen_revision(profile, model_revisions))
                     if row["fingerprint"] != fingerprint or not self._valid_audio(row):
                         db.execute("""UPDATE segments SET status='READY',fingerprint=NULL,
                             audio_path=NULL,audio_sha=NULL,attempts=0,issue='',qa='{}',accepted=0 WHERE id=?""", (row["id"],))
             for row in list(db.execute("SELECT * FROM segments WHERE status='READY' ORDER BY position")):
+                if segment_ids is not None and row['id'] not in segment_ids:
+                    continue
                 if limit is not None and processed >= limit:
                     break
                 segment = Segment(**json.loads(row["payload"]))
@@ -462,7 +512,9 @@ class BookProject:
                 if profile.backend not in instances:
                     instances[profile.backend] = get_backend(profile.backend)
                 backend = instances[profile.backend]
-                fingerprint = hashlib.sha256((row["input_key"] + backend.version).encode()).hexdigest()
+                bind_models(backend, capability_report, project=self)
+                fingerprint = self._render_fingerprint(
+                    row["input_key"], backend.version, qwen_revision(profile, model_revisions))
                 processed += 1
                 attempts = row["attempts"] if row["fingerprint"] == fingerprint else 0
                 if profile.reference_audio:
@@ -481,8 +533,9 @@ class BookProject:
                         attempt_profile = replace(profile, seed=profile.seed + attempts - 1)
                         if on_event:
                             on_event({"segment": segment.id, "attempt": attempts, "speaker": segment.speaker_id})
-                        backend.synthesize(segment.text, attempt_profile, segment.emotion, Path(temporary))
-                        qa = inspect_wav(Path(temporary), segment.text)
+                        reading_text = read_settings(self, segment.id).get('reading_text', segment.text)
+                        backend.synthesize(reading_text, attempt_profile, segment.emotion, Path(temporary))
+                        qa = inspect_wav(Path(temporary), reading_text)
                         qa["generation"] = {"backend": profile.backend, "backend_version": backend.version,
                                             "model": profile.model, "voice_id": profile.id, "seed": attempt_profile.seed,
                                             "emotion_mode": profile.emotion_mode}
@@ -505,15 +558,20 @@ class BookProject:
                 else:
                     with db:
                         db.execute("UPDATE segments SET status='FAILED' WHERE id=?", (row["id"],))
-        return self.status()
+        result = self.status()
+        if _demo:
+            result['qwen_revisions'] = model_revisions
+        return result
 
     def export(self, destination, pause_ms=180, backends=None):
         from .audio import export_chapters
         from .backends import get_backend
+        from .capabilities import qwen_revision
 
         with self._write() as db:
             cast = self.casting()
             instances = dict(backends or {})
+            model_revisions = {}
             self._refresh(db, cast)
             for row in db.execute("SELECT * FROM segments"):
                 if row["status"] != "DONE" or not self._valid_audio(row):
@@ -521,7 +579,15 @@ class BookProject:
                 profile = self._voice(Segment(**json.loads(row["payload"])), cast)
                 if profile.backend not in instances:
                     instances[profile.backend] = get_backend(profile.backend)
-                fingerprint = hashlib.sha256((row["input_key"] + instances[profile.backend].version).encode()).hexdigest()
+                fingerprint = self._render_fingerprint(
+                    row["input_key"], instances[profile.backend].version, qwen_revision(profile, model_revisions))
                 if row["fingerprint"] != fingerprint:
-                    raise ValueError(f"Cannot export: backend changed for {row['id']}; run generation to refresh")
-            return export_chapters(self.segments(), self.root, Path(destination), pause_ms=pause_ms)
+                    raise ValueError(f"Cannot export: model or backend changed for {row['id']}; run generation to refresh")
+            paths = export_chapters(self.segments(), self.root, Path(destination), pause_ms=pause_ms)
+            from .production import exists, put
+            if exists(db):
+                manifest = json.loads((Path(destination) / 'manifest.json').read_text(encoding='utf-8'))
+                with db:
+                    db.execute('INSERT OR REPLACE INTO export_maps VALUES (?,?)', (manifest['revision'], _json(manifest)))
+                    put(db, 'last_export', {'destination': str(Path(destination).resolve()), 'pause_ms': pause_ms})
+            return paths

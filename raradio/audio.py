@@ -98,6 +98,10 @@ def export_chapters(segments: list[dict], root: Path, destination: Path,
     stage = Path(tempfile.mkdtemp(prefix=".raradio-export-", dir=destination.parent))
     chapter_files = []
     manifest = {"schema_version": 1, "generator": "raradio", "pause_ms": pause_ms, "chapters": []}
+    metadata = root / 'project.json'
+    if metadata.is_file():
+        manifest['source_sha256'] = json.loads(metadata.read_text(encoding='utf-8')).get('source_sha256')
+    manifest['revision'] = uuid.uuid4().hex
     try:
         chapters = {}
         for entry in prepared:

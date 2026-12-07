@@ -233,6 +233,12 @@ Listen and handle exceptions first, then continue with `run` and `export`. You d
 
 ## Keeping the examples working
 
+The [one-chapter production example](../docs/production-v1.md#one-chapter-verification)
+also exercises model-independent annotation checkpoints, casting, demo approval,
+playback-time repair, exact restoration and cleanup through the public CLI.
+Run `python3 examples/production_chapter.py --work work/production-demo` with a new
+work directory. Its default outputs are diagnostic tones, not speech.
+
 After editing examples, maintainers should run:
 
 ```sh

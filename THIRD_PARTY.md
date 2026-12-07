@@ -48,3 +48,7 @@ When upgrading dependencies, check `uv.lock` alongside the versions, license fil
 The raradio repository declares MIT only for raradio's own content. A future all-in-one installer or image must also retain third-party copyright notices, LICENSE files, and applicable NOTICE files, and meet the relevant obligations for the included versions, such as source provision, library replacement, and disclosure of modifications. This file cannot replace those files or obligations.
 
 Books, reference recordings, and output audio do not automatically acquire an MIT license through the use of raradio. Prefer original or explicitly authorized content for public reproduction materials, and retain separate provenance and authorization notices for third-party assets.
+
+## IndexTTS integration (2026-10-30)
+
+The optional engine is pinned to [blossomstack/mlx-indextts at 78e83f12e1](https://github.com/blossomstack/mlx-indextts/tree/78e83f12e1a3fb41a008d4f00918565eae96ef48). It derives from vanch007/mlx-indextts2. The convolution adapter in `raradio/indextts_optimizations.py` follows the original MIT implementation; the upstream notice is retained in [LICENSE-INDEXTTS](LICENSE-INDEXTTS). This is an exception to the no-vendored-source scope above. Full libraries, models and recordings are not bundled. The [IndexTTS 2.5 model](https://huggingface.co/IndexTeam/IndexTTS-2.5) uses its own model license; W2V-BERT and CAMPPlus also retain their own licenses. Check the exact downloaded resources before redistribution.

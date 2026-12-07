@@ -8,6 +8,20 @@ See [Related Project Research](reference-projects.md) for CLI alternatives, thei
 
 ## Current backends
 
+The production `indextts-mlx` backend now supports reference cloning together with explicit emotion vectors, optimized inference, 24 kHz mixed export and preflight of local resources. Free-text instructions remain unsupported by IndexTTS. See the [IndexTTS guide](indextts.md).
+
+The [production workflow](production-v1.md) now additionally accepts a JSON
+stdin/stdout command adapter for either primary annotation or review. It is an
+explicit process contract, not automatic plugin discovery or compatibility with
+every agent CLI. Existing Ollama analysis and MLX/tone synthesis remain available.
+
+TTS capability checks are now enforced before generation. `preflight WORK` reads
+Qwen metadata, distinguishes 0.6B/1.7B and checks preset/reference and delivery
+settings. Among Qwen variants, only 1.7B CustomVoice supports emotion/instruction control in this adapter.
+Unsupported requests pause for an explicit per-voice skip or model change, retaining
+casting and annotations. See [capability decisions](production-v1.md#tts-capabilities-and-an-explicit-fallback).
+This does not add a general third-party TTS plugin API.
+
 raradio currently provides Ollama text analysis and MLX speech synthesis. llama.cpp is a candidate extension to evaluate and has not been integrated. Text analysis and speech generation need separate evaluation before changing default backends. Single-voice narration can skip the text LLM entirely.
 
 Backend choices should be based on runtime results for specific interfaces, models, and versions. Community size and hardware coverage can help shortlist candidates, but they do not establish raradio's voice quality, generation speed, or reliability over long tasks.

@@ -48,3 +48,7 @@ LGPL 和 MPL 的存在不等于 raradio 的独立自有源码必须改成同一�
 raradio 仓库只对自有内容声明 MIT。未来若制作一体安装包或镜像，还需保留第三方版权、LICENSE、适用的 NOTICE，并按所包含版本履行相应源码提供、库替换和修改披露等义务；此文件本身不能替代那些文件或义务。
 
 书籍、参考录音以及输出音频不因使用 raradio 就自动获得 MIT 许可。公开复现材料优先使用原创或明确授权的内容，并为第三方素材单独保留来源与授权说明。
+
+## IndexTTS 接入（2026-10-30）
+
+可选引擎固定在 [blossomstack/mlx-indextts 提交 78e83f12e1](https://github.com/blossomstack/mlx-indextts/tree/78e83f12e1a3fb41a008d4f00918565eae96ef48)，该项目源自 vanch007/mlx-indextts2。`raradio/indextts_optimizations.py` 的卷积适配代码参照原版 MIT 实现，上游声明保留在 [LICENSE-INDEXTTS](LICENSE-INDEXTTS)，属于上文不内置第三方源码范围的一项例外。完整依赖库、模型与录音均未打包。[IndexTTS 2.5 模型](https://huggingface.co/IndexTeam/IndexTTS-2.5) 使用独立模型许可，W2V-BERT 与 CAMPPlus 也保留各自许可。重新分发前须核对实际下载资源。

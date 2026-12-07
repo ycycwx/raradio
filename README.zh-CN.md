@@ -24,12 +24,15 @@ raradio 的目标是：**面向喜欢终端和自动化的人，做一个容易�
 
 真实语音目前要求 Apple Silicon Mac、macOS 14 或更高版本，并且可以使用 Metal。先[安装 uv](https://docs.astral.sh/uv/getting-started/installation/)，克隆仓库并运行：
 
+
 ```sh
 git clone https://github.com/ycycwx/raradio.git
 cd raradio
 sh setup.sh mlx
 sh run.sh setup
 ```
+
+需要**参考声音克隆与情绪控制同时生效**时，使用 `sh setup.sh indextts`，参见 [IndexTTS 正式流程](https://github.com/ycycwx/raradio/blob/main/docs/indextts.zh-CN.md)。此命令同时安装固定版本的 blossomstack MLX 引擎和 Qwen 支持。已有 IndexTTS 声音继续使用原模型路径、人物配音和 demo 确认流程。
 
 建议先选择 `single-voice`：旁白和对白都由一个声音朗读，**不需要 Ollama**。TTS 模型会在第一次生成语音时从 Hugging Face 下载，之后复用缓存。只有想使用 raradio 内置的多角色自动分析时，才需要增加 Ollama：
 
@@ -54,6 +57,26 @@ sh run.sh agent-guide
 ```
 
 需要客户端发现 Skill 时，将命令输出保存到它规定的技能目录，例如 `.agents/skills/raradio-audiobook/SKILL.md`。替换前检查已有的自定义版本，更新 raradio 后同步刷新。准备源码环境不会自动向 Agent 注册 Skill。
+
+## 可续跑的章节制作与播放时间修订
+
+选好声音后运行 `sh run.sh preflight work/book`，在生成语音前区分 Qwen 0.6B/1.7B
+并检查表达控制能力。不支持情绪控制时返回 JSON 和退出码 2：可以换兼容模型，
+或明确运行 `sh run.sh preflight work/book --skip-emotion --voice VOICE_ID`。
+跳过会保留人物和声音分配、已有标注，只停用该声音的情绪和语气指令；系统不会代选降级。
+
+可选的[新制作流程](docs/production-v1.zh-CN.md)支持分别选择 Ollama 或 JSON 外部命令进行
+主标与复核、明确的声音池配音、demo 确认、按导出时间定位、独立修订候选、恢复与清理。
+随包 Skill 同步说明这些命令。已有项目和单人朗读路径仍可使用，无须新增聊天应用。
+
+无需模型即可运行原创单章诊断：
+
+```sh
+python3 examples/production_chapter.py --work work/production-demo
+```
+
+它验证标注检查点、配音、demo 确认、生成、按时间修订、更新导出和精确恢复。
+音频是诊断音，demo 确认是自动化测试确认。真实模型验证方法见制作指南。
 
 ## 使用克隆音色或多角色配音
 

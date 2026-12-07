@@ -84,7 +84,7 @@ class MlxBackendTests(unittest.TestCase):
         self.results = [generation_result([-1, -0.5, 0]), generation_result([0.5, 1])]
         self.model = SimpleNamespace(
             model_type="qwen3_tts", sample_rate=24000,
-            config=SimpleNamespace(tts_model_type="custom_voice"),
+            config=SimpleNamespace(tts_model_type="custom_voice", tts_model_size="1b7"),
             get_supported_speakers=lambda: ["vivian", "ryan"],
             get_supported_languages=lambda: ["auto", "chinese", "english"],
             speech_tokenizer=SimpleNamespace(has_encoder=True),
@@ -148,6 +148,37 @@ class MlxBackendTests(unittest.TestCase):
         self.assertIsNone(request["voice"])
         self.assertNotIn("instruct", request)
         self.assertTrue(self.output.is_file())
+
+    def test_small_custom_voice_rejects_emotion_and_instructions_before_inference(self):
+        from raradio.backends import get_backend
+
+        self.model.config.tts_model_size = "0b6"
+        for profile, emotion in [(self.profile, "happy"),
+                                 (replace(self.profile, instruct="轻声说"), "neutral")]:
+            with self.subTest(emotion=emotion):
+                with self.assertRaisesRegex(ValueError, "0.6B"):
+                    get_backend("mlx").synthesize("原文。", profile, emotion, self.output)
+                self.assertFalse(self.output.exists())
+        self.assertEqual(self.requests, [])
+
+    def test_explicit_skip_preserves_voice_and_text_but_suppresses_delivery_controls(self):
+        from raradio.backends import get_backend
+
+        for size in ("0b6", "1b7"):
+            self.model.config.tts_model_size = size
+            profile = replace(self.profile, emotion_mode="skip", instruct="轻声说")
+            get_backend("mlx").synthesize("原文。", profile, "happy", self.output)
+            self.assertEqual(self.requests[-1]["text"], "原文。")
+            self.assertEqual(self.requests[-1]["speaker"], "Vivian")
+            self.assertIsNone(self.requests[-1]["instruct"])
+
+    def test_unknown_custom_voice_size_cannot_silently_accept_control(self):
+        from raradio.backends import get_backend
+
+        self.model.config.tts_model_size = "future-size"
+        with self.assertRaisesRegex(ValueError, "size"):
+            get_backend("mlx").synthesize("原文。", self.profile, "happy", self.output)
+        self.assertFalse(self.output.exists())
 
     def test_invalid_or_unsupported_settings_fail_before_inference(self):
         # Catches silent speaker/language fallback and ignored emotion, speed or refs.

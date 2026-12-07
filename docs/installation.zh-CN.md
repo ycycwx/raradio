@@ -4,6 +4,8 @@
 
 目前支持的安装方式是使用 GitHub 源码仓库。对大多数用户，最短路径是：准备语音环境，运行安装检查，再生成一个短的单人朗读样例。Ollama 是可选项，只有使用 raradio 内置的多角色自动分析时才需要。
 
+需要 IndexTTS 参考声音克隆与显式情绪控制时，改用 `sh setup.sh indextts`，它会保留 Qwen 支持。请按 [IndexTTS 指南](indextts.zh-CN.md)准备本地模型及参考声音编码器。
+
 ## 开始前确认
 
 真实语音目前要求 Apple Silicon Mac、macOS 14 或更高版本，并且可以使用 Metal。安装 Python 包和首次下载 TTS 模型时还需要网络。原生 Windows 和 Intel Mac 暂不支持语音生成。

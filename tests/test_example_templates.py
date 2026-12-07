@@ -41,7 +41,7 @@ def model_runtime():
         # Independent model metadata makes swapped Base/CustomVoice IDs fail.
         return SimpleNamespace(
             model_type="qwen3_tts", sample_rate=24000,
-            config=SimpleNamespace(tts_model_type=model_types[path]),
+            config=SimpleNamespace(tts_model_type=model_types[path], tts_model_size="1b7"),
             get_supported_speakers=lambda: ["serena", "vivian", "ryan"],
             get_supported_languages=lambda: ["auto", "chinese", "english"],
             speech_tokenizer=SimpleNamespace(has_encoder=True),
@@ -57,7 +57,12 @@ def model_runtime():
         "mlx_audio.tts": SimpleNamespace(),
         "mlx_audio.tts.utils": SimpleNamespace(load_model=load_model),
     }
-    with patch.dict(sys.modules, modules):
+    def config(path):
+        return {"model_type": "qwen3_tts", "tts_model_type": model_types[path], "tts_model_size": "1b7",
+                "talker_config": {"spk_id": {"serena": 3066, "vivian": 3065, "ryan": 3061},
+                                  "codec_language_id": {"chinese": 2055, "english": 2050}}}
+
+    with patch.dict(sys.modules, modules), patch("raradio.capabilities.read_model_config", side_effect=config):
         yield requests
 
 

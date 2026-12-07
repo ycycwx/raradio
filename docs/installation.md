@@ -4,6 +4,8 @@ English | [简体中文](installation.zh-CN.md)
 
 The supported installation path is a GitHub source checkout. For most people the shortest route is: prepare the speech environment, run the setup check, then make a short single-voice sample. Ollama is optional and is only needed for raradio's built-in automatic multi-character analysis.
 
+For IndexTTS reference cloning with explicit emotions, use `sh setup.sh indextts` instead. This retains Qwen support; prepare the local weights and reference encoders described in the [IndexTTS guide](indextts.md).
+
 ## Before you start
 
 Real speech currently requires an Apple Silicon Mac with macOS 14 or later and Metal access. You also need network access for Python packages and the first TTS model download. Native Windows and Intel Macs are not supported for speech generation yet.

@@ -48,3 +48,4 @@ class VoiceProfile:
     seed: int = 0
     clone_mode: str = "icl"
     emotion_mode: str = "strict"
+    options: dict = field(default_factory=dict)
