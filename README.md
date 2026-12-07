@@ -55,6 +55,31 @@ sh run.sh agent-guide
 
 For Skill discovery, save the command's output in your client's documented skill directory, for example `.agents/skills/raradio-audiobook/SKILL.md`. Review any existing custom copy before replacing it, and refresh it when updating raradio. Preparing the source environment does not register the Skill with your agent automatically.
 
+## Resumable chapter production and playback-time repair
+
+Run `sh run.sh preflight work/book` after choosing voices. Before any speech is
+generated, it distinguishes Qwen 0.6B/1.7B and checks delivery capabilities.
+Unsupported emotion control returns JSON with exit 2: choose a compatible model,
+or explicitly run `sh run.sh preflight work/book --skip-emotion --voice VOICE_ID`.
+Skipping preserves character/voice assignments and saved annotations; it disables
+emotion and delivery instructions for that voice. No fallback is selected for you.
+
+The opt-in [production workflow](docs/production-v1.md) adds independent Ollama or
+JSON command providers for primary annotation and review, explicit voice-pool
+casting, demo approval, export-time lookup, isolated repair candidates, restoration
+and cleanup. The bundled Skill documents the same commands. Existing projects
+and the single-voice route remain supported; no additional chat application is needed.
+
+Run the original one-chapter diagnostic without models:
+
+```sh
+python3 examples/production_chapter.py --work work/production-demo
+```
+
+It exercises annotation checkpoints, casting, demo approval, generation, timestamp
+repair, export refresh and exact restoration. Its audio is diagnostic tones and its
+demo approval is automated test approval. See the guide for real-model validation.
+
 ## Use cloned voices or a full cast
 
 | Scenario | Configuration template | What to prepare |

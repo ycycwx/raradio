@@ -19,6 +19,8 @@ from urllib.request import urlopen
 from . import __version__
 from .analysis import OllamaAnalyzer, RulesAnalyzer, SingleVoiceAnalyzer
 from .project import BookProject, read_source
+from . import production_cli
+from .capabilities import CapabilityDecisionRequired, preflight, skip_emotion
 
 
 def _emit(value):
@@ -299,10 +301,15 @@ def main(argv=None):
     sub.add_argument("work", type=Path)
     sub.add_argument("--limit", type=_positive_int)
     sub.add_argument("--max-attempts", type=_positive_int, default=3)
+    sub = commands.add_parser("preflight", help="Check TTS capabilities before generation without loading weights")
+    sub.add_argument("work", type=Path)
+    sub.add_argument("--skip-emotion", action="store_true", help="Explicitly suppress emotion and delivery instructions for selected voices, retaining casting and annotations")
+    sub.add_argument("--voice", action="append", help="Assigned voice ID; repeat with --skip-emotion for multiple voices")
     sub = commands.add_parser("export", help="Export chapter WAVs, subtitles, and a manifest when all segments are done")
     sub.add_argument("work", type=Path)
     sub.add_argument("--output", type=Path, required=True)
     sub.add_argument("--pause-ms", type=_nonnegative_int, default=180)
+    production_cli.register(commands)
     args = parser.parse_args(argv)
     try:
         if args.command == "agent-guide":
@@ -350,6 +357,17 @@ def main(argv=None):
             _emit(result)
             return 2 if result["remaining"] else 0
         project = BookProject(args.work)
+        if args.command == "preflight":
+            if args.voice and not args.skip_emotion:
+                raise ValueError('--voice requires --skip-emotion')
+            result = skip_emotion(project, args.voice) if args.skip_emotion else preflight(project)
+            _emit(result)
+            return 0 if result['ready'] else 2
+        if args.command in production_cli.COMMANDS:
+            with redirect_stdout(sys.stderr):
+                result, code = production_cli.dispatch(project, args)
+            _emit(result)
+            return code
         if args.command == "analyze":
             _emit(_analyze(project, args))
         elif args.command == "cast":
@@ -378,6 +396,10 @@ def main(argv=None):
         elif args.command == "export":
             _emit({"exports": [str(p) for p in project.export(args.output, args.pause_ms)]})
         return 0
+    except CapabilityDecisionRequired as exc:
+        _emit(exc.report)
+        print(f"raradio: {exc}", file=sys.stderr)
+        return 2
     except (ValueError, OSError, RuntimeError, TypeError, sqlite3.Error) as exc:
         print(f"raradio: {exc}", file=sys.stderr)
         return 1

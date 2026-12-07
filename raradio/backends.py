@@ -12,6 +12,7 @@ from typing import Iterable, Protocol
 import wave
 
 from .models import VoiceProfile
+from .capabilities import delivery_inputs, qwen_capabilities
 
 
 class Backend(Protocol):
@@ -75,12 +76,17 @@ class MlxBackend:
     def __init__(self) -> None:
         self._model = None
         self._model_path = None
+        self._model_revisions = {}
         self._dependency_failure: str | None = None
         try:
             package_version = metadata.version("mlx-audio")
         except metadata.PackageNotFoundError:
             package_version = "not-installed"
-        self.version = f"mlx-qwen3-pcm16-v2/mlx-audio-{package_version}"
+        self.version = f"mlx-qwen3-pcm16-v3/mlx-audio-{package_version}"
+
+    def bind_model(self, model_path, revision):
+        """Use the exact config revision inspected before this batch."""
+        self._model_revisions[model_path] = revision
 
     def _load(self, model_path: str):
         if self._dependency_failure is not None:
@@ -98,11 +104,13 @@ class MlxBackend:
                 "Restart the process after correcting the environment."
             )
             raise RuntimeError(self._dependency_failure) from error
-        if self._model_path != model_path:
+        revision = self._model_revisions.get(model_path)
+        identity = (model_path, revision)
+        if self._model_path != identity:
             self._model = None
             self._model_path = None
-            self._model = utils.load_model(model_path)
-            self._model_path = model_path
+            self._model = utils.load_model(model_path, revision=revision) if revision else utils.load_model(model_path)
+            self._model_path = identity
         return core, self._model
 
     def synthesize(
@@ -115,14 +123,17 @@ class MlxBackend:
             raise ValueError("Qwen3-TTS does not support speed changes; set speed to 1.0")
         if not math.isfinite(voice.temperature) or voice.temperature < 0:
             raise ValueError("Voice temperature must be finite and non-negative")
-        if voice.emotion_mode not in {"strict", "reference"}:
-            raise ValueError("Voice emotion_mode must be 'strict' or 'reference'")
+        if voice.emotion_mode not in {"strict", "reference", "skip"}:
+            raise ValueError("Voice emotion_mode must be 'strict', 'reference' or 'skip'")
+        voice, emotion = delivery_inputs(voice, emotion)
         core, model = self._load(voice.model)
         if getattr(model, "model_type", None) != "qwen3_tts":
             raise ValueError("MLX adapter supports Qwen3-TTS models only")
         model_type = model.config.tts_model_type
         if model_type not in {"base", "custom_voice"}:
             raise ValueError("MLX adapter supports Base and CustomVoice models only")
+        caps = qwen_capabilities({'model_type': model.model_type, 'tts_model_type': model_type,
+                                  'tts_model_size': getattr(model.config, 'tts_model_size', None)})
         languages = {language.lower() for language in model.get_supported_languages()}
         if voice.language.lower() not in languages:
             raise ValueError(f"Unsupported Qwen3-TTS language: {voice.language!r}")
@@ -171,8 +182,10 @@ class MlxBackend:
             )
             generate = model.generate
         else:
-            if voice.emotion_mode != "strict":
-                raise ValueError("CustomVoice does not support reference emotion_mode; use 'strict'")
+            if voice.emotion_mode not in {"strict", "skip"}:
+                raise ValueError("CustomVoice does not support reference emotion_mode; use 'strict' or 'skip'")
+            if not caps['instruction_control'] and (voice.instruct.strip() or emotion.strip().lower() not in {'', 'neutral'}):
+                raise ValueError(f"Qwen3-TTS {caps['size']} CustomVoice does not support emotion or instruction control")
             if voice.reference_audio or voice.reference_text:
                 raise ValueError("CustomVoice cannot use reference audio or a reference transcript")
             if voice.clone_mode != "icl":

@@ -6,6 +6,13 @@ raradio uses character voice configurations for resumable batch processing: the 
 
 ## Module boundaries
 
+The opt-in [production workflow](production-v1.md) extends these contracts with
+`production.py` (plans, checkpoints, casting proposals, demos, revisions and local
+repairs), `providers.py` (Ollama and JSON command transport), and `production_cli.py`.
+Additional SQLite tables retain render overrides, candidate provenance and export
+maps without changing schema-1 source records. Existing commands remain available;
+once a plan requires demo approval, batch generation respects that gate.
+
 | Module | Input → output | Constraints it owns |
 | --- | --- | --- |
 | `script.py` | Source text → list of `Segment` objects | Deterministic candidate chapters and speech spans; preserves source offsets and records structural issues for review |

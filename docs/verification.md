@@ -15,7 +15,7 @@ sh -n setup.sh run.sh
 
 Tests cover source offsets and splitting, structured annotations, character confirmation, single-voice narration, cache invalidation, bounded retries, interruption recovery, a single writer, reference audio import, CLI JSON output, WAV checks, and atomic export. MLX contract tests replace model loading and inference results; installing MLX or downloading weights is unnecessary.
 
-Public examples are also included in regression coverage: all five TXT files and seven cast templates are exercised through actual workflow checks. The offline walkthrough uses the real CLI to demonstrate manual attribution of five quoted segments across two chapters, limited runs and resume, individual segment regeneration, and selective regeneration of Xiaoyu's voice only. Tests check audio content, modification times, and output manifests to avoid mistaking regeneration for cache reuse.
+Public examples are also included in regression coverage: the original five TXT files and seven cast templates are exercised through actual workflow checks, alongside the new production chapter. The offline walkthrough uses the real CLI to demonstrate manual attribution of five quoted segments across two chapters, limited runs and resume, individual segment regeneration, and selective regeneration of Xiaoyu's voice only. Tests check audio content, modification times, and output manifests to avoid mistaking regeneration for cache reuse.
 
 ```sh
 python3 examples/offline_workflow.py
@@ -49,6 +49,50 @@ When submitting reproducible validation results, record:
 Do not upload reference recordings without permission to publish them; choose shareable material for a reproduction instead. Reference audio, model caches, work databases, and generated results are not distributed with the repository. All examples should be regenerated from public inputs.
 
 ## Recorded validation scope
+
+### Capability decisions — 2026-10-29
+
+All 215 model-free tests passed with `ResourceWarning` treated as an error.
+Coverage includes 0.6B/1.7B metadata, whole-batch blocking before attempts/audio,
+Base reference policies, explicit per-voice skip, preservation of annotations and
+casting, demo invalidation, local repair controls, malformed/offline metadata,
+and immutable Hub revision binding. An independent Skill-only exercise stopped
+for a choice, then applied the explicitly selected skip without producing audio.
+
+Two original sentences were also synthesized offline using the cached
+`mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit`, revision
+`41d3337e8b7f2843a75841595fc14e4b9a7a4b96`, on the same macOS/MLX environment
+recorded below. One voice used strict emotion control and the other explicit skip.
+Both completed on the first attempt and exported 4.18 seconds of WAV with no
+waveform QA findings; saved `happy` annotations remained intact. No listening was
+performed. Actual 0.6B inference and uncached remote metadata retrieval were not
+tested; their contracts were checked without models/network.
+
+### Production v1 — 2026-10-29
+
+The original `examples/production-chapter.txt` was exercised through the public CLI
+using local Ollama `qwen3:14b` for primary analysis and review, and cached
+`mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit` revision
+`41d3337e8b7f2843a75841595fc14e4b9a7a4b96`, MLX-Audio 0.6.1, Python 3.11.17 and
+macOS 27.0.1 arm64. Eight segments produced 19.34 seconds of PCM16 mono audio.
+The one-call budget checkpoint, resumed review, casting, demo, batch generation,
+timestamp lookup, isolated repair, refreshed export, old-export lookup, exact
+audio restoration and candidate cleanup completed. Demo approval was explicitly
+automated test approval. No human listening, pronunciation accuracy, speaker
+similarity or whole-book quality claim is made. Reproduction commands are in the
+[production guide](production-v1.md#one-chapter-verification).
+
+A separate agent reading only the bundled Skill and CLI help completed 22 diagnostic
+commands on a new original short chapter. It observed the expected demo gate,
+preserved source and subtitles, restored chapter WAV/SRT bytes exactly, and verified
+cleanup. This second exercise used tone audio and zero model calls.
+
+Regression coverage includes stale candidates/references, concurrent casting and
+demo gating, partial restore after earlier splitting, protected cleanup, command
+failure/timeouts, pending review after manual correction, and explicit emotion
+repair surviving reanalysis.
+
+### Earlier validation
 
 The following summarizes development validation on 2026-09-12; it is not a release performance benchmark:
 

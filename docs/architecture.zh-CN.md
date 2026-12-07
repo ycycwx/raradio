@@ -6,6 +6,11 @@ raradio 将人物配音配置用于可恢复的批处理：原文固定，模型
 
 ## 模块边界
 
+可选的[制作流程](production-v1.zh-CN.md)增加 `production.py`（计划、检查点、配音提案、
+demo、版本和局部修订）、`providers.py`（Ollama 与 JSON 命令传输）及 `production_cli.py`。
+新增 SQLite 表保存朗读覆盖、候选来源和导出映射，不改变 schema-1 原文记录。
+已有命令继续可用；计划要求 demo 确认后，批量生成会遵守这个检查点。
+
 | 模块 | 输入 → 输出 | 负责的约束 |
 | --- | --- | --- |
 | `script.py` | 原文 → `Segment` 列表 | 确定性生成候选章节与朗读片段；保留原文偏移，并记录待复核的结构问题 |

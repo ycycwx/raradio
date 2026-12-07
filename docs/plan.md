@@ -6,6 +6,11 @@ Goal: give terminal and automation users an audiobook production tool that is ea
 
 ## Current implementation scope
 
+The additive [production v1 workflow](production-v1.md) is implemented and exercised
+on one original chapter: model-independent primary/review checkpoints, casting and
+demo approval, playback-time repair, restoration and cleanup. Whole-book semantic
+memory and quality evaluation remain later work.
+
 The following features are implemented in code. See [Verification](verification.md) for automated tests and short-sample runs; those records do not replace quality evaluation of whole chapters or books.
 
 1. UTF-8 TXT import, BOM detection for UTF-16/UTF-32, and explicit source encodings such as `--encoding cp932`. Deterministic candidate chapter and speech spans preserve source offsets and carry structural issues into review; `--chapters none` disables heading detection.

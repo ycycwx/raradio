@@ -233,6 +233,11 @@ sh run.sh review work/my-book
 
 ## 示例如何保持可用
 
+[单章制作示例](../docs/production-v1.zh-CN.md#一章验证)还通过公开 CLI 验证模型无关的
+标注检查点、配音、demo 确认、播放时间修订、精确恢复与清理。
+使用新的工作目录运行 `python3 examples/production_chapter.py --work work/production-demo`。
+默认输出是诊断音，不是真实语音。
+
 维护者修改示例后运行：
 
 ```sh
