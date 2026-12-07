@@ -70,8 +70,10 @@ raradio 已把人物身份和声音配置分开。可以编辑 JSON，为不同�
 | 边界 | 已有接口与职责 | 仍需实现的扩展能力 |
 | --- | --- | --- |
 | 文本分析 | `analyze(segments, characters) → AnalysisResult`；项目验证原文不变并保存标注 | llama-server 适配器、分析器注册、独立的服务配置 |
-| 语音合成 | `Backend.synthesize(text, voice, emotion, output)`；`version` 参与缓存 | 后端注册、能力描述、插件选项验证、llama-tts 适配器 |
+| 语音合成 | `Backend.synthesize(text, voice, emotion, output)`；`version` 参与缓存 | 外部插件注册、插件选项验证、llama-tts 适配器 |
 | 质量检查 | 当前固定的 WAV 结构与波形检查 | ASR、音色检查及检查器扩展接口 |
+
+内置语音后端在 `get_backend_type` 注册。`inspect_model` 仅读取元数据，返回 `ModelInspection`，可携带不可变的模型版本。`inspect_voice` 报告支持的控制能力及配置问题。需要绑定权重版本或使用项目本地资源的合成器实现 `prepare_model(model, revision, project_root)`。批量生成、试听、修订和导出使用同一模型标识核对缓存和有效性。
 
 当前 CLI 分析器选项及 TTS 工厂仍是内置名单。新增 Python 后端还需要修改注册位置；在 JSON 写一个新 `backend` 名字不会自动加载外部包。`VoiceProfile` 的现有字段也不是任意插件参数容器，未知字段会被拒绝。
 

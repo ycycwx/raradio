@@ -48,3 +48,11 @@ class VoiceProfile:
     seed: int = 0
     clone_mode: str = "icl"
     emotion_mode: str = "strict"
+
+
+@dataclass(frozen=True)
+class ModelInspection:
+    """A cache identity and backend-specific metadata, obtained before loading weights."""
+
+    revision: str | None = None
+    metadata: dict = field(default_factory=dict)

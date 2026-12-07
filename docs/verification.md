@@ -50,6 +50,10 @@ Do not upload reference recordings without permission to publish them; choose sh
 
 ## Recorded validation scope
 
+### Limited runs and export recovery
+
+A CLI exercise using only the bundled Skill and help generated five original segments with diagnostic tones. After approving a one-segment audition, four limited advances reported three, two, one and zero segments remaining. A blocked export returned a pending adoption receipt. Retrying the same candidate after restoring the destination refreshed the export. A further retry preserved the chapter WAV, SRT, manifest and playlist byte for byte.
+
 ### Capability decisions — 2026-10-29
 
 All 215 model-free tests passed with `ResourceWarning` treated as an error.

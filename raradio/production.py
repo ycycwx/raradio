@@ -93,7 +93,7 @@ def demo_current(project, demo, model_revisions=None):
 
 def _demo_inputs(project, samples, model_revisions):
     from .backends import get_backend
-    from .capabilities import qwen_revision
+    from .capabilities import resolve_revision
     cast, digests, versions = project.casting(), {}, {}
     model_revisions = {} if model_revisions is None else model_revisions
     ids = {sample['id'] for sample in samples}
@@ -108,7 +108,7 @@ def _demo_inputs(project, samples, model_revisions):
         if voice.backend not in versions:
             versions[voice.backend] = get_backend(voice.backend).version
         identity = (row['id'], project._input_key(segment, voice, digests), versions[voice.backend])
-        revision = qwen_revision(voice, model_revisions)
+        revision = resolve_revision(voice, model_revisions)
         inputs.append((*identity, revision) if revision else identity)
     if len(inputs) != len(ids) or not ids:
         raise ValueError('Demo samples are missing')
@@ -396,7 +396,7 @@ class Production:
                                                'status': r['status']} for r in samples],
                 'signature': _hash([(r['id'], r['audio_sha']) for r in samples]),
                 'cast_hash': _hash(self.project.casting())}
-        demo['inputs'] = _demo_inputs(self.project, demo['samples'], generation['qwen_revisions'])
+        demo['inputs'] = _demo_inputs(self.project, demo['samples'], generation['model_revisions'])
         with self.project._write() as db, db:
             put(db, 'demo', demo)
         return demo
@@ -500,7 +500,7 @@ class Production:
     def repair(self, identifier, *, speaker=None, emotion=None, reading_text=None, instruct=None, seed=None, adopt=False):
         from .audio import inspect_wav
         from .backends import get_backend
-        from .capabilities import bind_models, qwen_revision, qwen_revisions, require_preflight
+        from .capabilities import inspected_revisions, prepare_model, require_preflight
         row, token = self._target(identifier)
         segment = Segment(**json.loads(row['payload']))
         if segment.parse_issues:
@@ -525,9 +525,8 @@ class Production:
             profile = replace(profile, seed=settings['seed'])
         capability_report = require_preflight(self.project, request=(profile, segment.emotion))
         backend = get_backend(profile.backend)
-        bind_models(backend, capability_report, project=self.project)
         input_key = self.project._input_key(segment, profile, settings=settings)
-        model_revision = qwen_revision(profile, qwen_revisions(capability_report))
+        model_revision = prepare_model(backend, profile, inspected_revisions(capability_report), self.root)
         candidate_id = uuid.uuid4().hex
         directory = self.root / 'candidates'
         directory.mkdir(exist_ok=True)
@@ -611,7 +610,7 @@ class Production:
 
     def _apply_candidate(self, db, data):
         from .backends import get_backend
-        from .capabilities import qwen_revision
+        from .capabilities import resolve_revision
 
         old, token = self._target(data['segment'])
         if token != data['base']:
@@ -625,7 +624,7 @@ class Production:
         if backend.version != data['backend_version']:
             raise ValueError('Candidate backend changed; regenerate')
         key = self.project._input_key(segment, profile, settings=data['settings'])
-        model_revision = qwen_revision(profile, {})
+        model_revision = resolve_revision(profile, {})
         if data.get('input_key') != key or data.get('model_revision') != model_revision:
             raise ValueError('Candidate inputs or model changed; regenerate')
         fingerprint = self.project._render_fingerprint(key, backend.version, model_revision)

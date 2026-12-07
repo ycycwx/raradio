@@ -73,8 +73,10 @@ Internal developer boundaries exist, but **there is no published third-party plu
 | Boundary | Existing interface and responsibility | Extension capabilities still needed |
 | --- | --- | --- |
 | Text analysis | `analyze(segments, characters) → AnalysisResult`; the project verifies that the source is unchanged and saves annotations | llama-server adapter, analyzer registration, separate service configuration |
-| Speech synthesis | `Backend.synthesize(text, voice, emotion, output)`; `version` participates in caching | Backend registration, capability descriptions, plugin option validation, llama-tts adapter |
+| Speech synthesis | `Backend.synthesize(text, voice, emotion, output)`; `version` participates in caching | External plugin registration, plugin option validation, llama-tts adapter |
 | Quality checks | Currently a fixed set of WAV structure and waveform checks | ASR, voice checks, and a checker extension interface |
+
+Built-in speech adapters register in `get_backend_type`. Their `inspect_model` reads metadata without loading weights and returns a `ModelInspection` with an optional immutable revision. Their `inspect_voice` reports supported controls and configuration issues. Renderers that need pinned weights or project-local resources implement `prepare_model(model, revision, project_root)`. Generation, auditions, repairs and export share the same model identity for cache and freshness checks.
 
 The current CLI analyzer options and TTS factory still use built-in lists. Adding a Python backend also requires updating its registration point; writing a new `backend` name in JSON does not automatically load an external package. The existing fields of `VoiceProfile` are not a container for arbitrary plugin parameters either: unknown fields are rejected.
 
