@@ -62,7 +62,8 @@ def export_chapters(segments: list[dict], root: Path, destination: Path,
     DONE is the caller's approval boundary: quality warnings remain in the
     manifest, including findings a listener has explicitly accepted. A WAV
     that cannot be structurally decoded is always refused. The caller must
-    verify that source hashes and voice configuration are still current.
+    verify that voice configuration is still current. When a recorded source
+    hash is supplied, the prepared audio must match it.
     """
     if not segments:
         raise ValueError("No segments to export")
@@ -92,7 +93,10 @@ def export_chapters(segments: list[dict], root: Path, destination: Path,
         common_format = audio_format
         with wave.open(str(path), "rb") as source:
             frames = source.getnframes()
-        prepared.append((dict(segment), path, qa, frames, _sha256(path)))
+        digest = _sha256(path)
+        if segment.get("audio_sha") and digest != segment["audio_sha"]:
+            raise ValueError(f"Cannot export: segment {segment['id']} audio changed")
+        prepared.append((dict(segment), path, qa, frames, digest))
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".raradio-export-", dir=destination.parent))
@@ -130,12 +134,14 @@ def export_chapters(segments: list[dict], root: Path, destination: Path,
                         cursor += gap_frames
                     start = cursor
                     copied = 0
-                    with wave.open(str(path), "rb") as source:
-                        while block := source.readframes(32768):
-                            output.writeframesraw(block)
-                            copied += len(block)
-                    if copied != frames * channels * 2 or _sha256(path) != digest:
-                        raise ValueError(f"Source audio changed during export: {path}")
+                    with path.open("rb") as media:
+                        with wave.open(media, "rb") as source:
+                            while block := source.readframes(32768):
+                                output.writeframesraw(block)
+                                copied += len(block)
+                        media.seek(0)
+                        if copied != frames * channels * 2 or hashlib.file_digest(media, "sha256").hexdigest() != digest:
+                            raise ValueError(f"Source audio changed during export: {path}")
                     cursor += frames
                     record["segments"].append({
                         "id": segment["id"], "index": segment["index"], "text": segment["text"],

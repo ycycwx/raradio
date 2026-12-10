@@ -131,6 +131,34 @@ class ExportChaptersTests(unittest.TestCase):
                 export_chapters(segments, self.root, self.destination)
             self.assertEqual({path.name: path.read_bytes() for path in self.destination.iterdir()}, previous)
 
+    def test_export_copies_the_verified_audio_when_a_path_is_swapped_and_restored(self):
+        segment = self.segment("voice")
+        path = (self.root / segment["audio_path"]).resolve()
+        segment["audio_sha"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        replacement = write_wav(self.root / "replacement.wav", samples=[500] * 8000)
+        backup = path.with_suffix(".backup")
+        open_wave = wave.open
+        reads = 0
+
+        def replace_on_copy(file, mode):
+            nonlocal reads
+            if file == str(path) and mode == "rb":
+                reads += 1
+                if reads == 3:
+                    path.replace(backup)
+                    replacement.replace(path)
+                    try:
+                        return open_wave(file, mode)
+                    finally:
+                        backup.replace(path)
+            return open_wave(file, mode)
+
+        paths = export_chapters([segment], self.root, self.destination)
+        exported = paths[0].read_bytes()
+        with patch("raradio.audio.wave.open", side_effect=replace_on_copy):
+            export_chapters([segment], self.root, self.destination)
+        self.assertEqual(paths[0].read_bytes(), exported)
+
     def test_done_segments_can_export_accepted_quality_findings(self):
         segment = self.segment("accepted", samples=[32767, -32768] * 4000)
         segment["review_accept"] = True

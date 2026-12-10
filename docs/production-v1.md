@@ -106,13 +106,20 @@ Qwen model metadata, not directory/repository names, determines support:
 VoiceDesign and unknown sizes are not supported by this adapter. The check reads
 `config.json` without loading weights or initializing MLX. A local directory or
 cached Hub main revision works offline; otherwise a public Hub ID fetches only
-that JSON (10-second timeout). Generation is pinned to the inspected immutable
-revision. When a later check resolves a different revision for the same Hub ID,
-generate the affected audio again, regenerate and approve the demo if it sampled
-that model, and regenerate any repair candidates made with the previous revision.
-`HF_HUB_OFFLINE=1` forbids that request. Unavailable,
-malformed or unknown metadata blocks with a reason, never a capability guess.
-This is not a hardware, model-weight or perceptual-quality check.
+that JSON (10-second timeout). `HF_HUB_OFFLINE=1` disables fetching. Metadata
+checks cover model capabilities, while hardware and listening quality require
+separate checks. Generation uses the inspected immutable revision.
+
+An unverified backend or model revision change blocks `run`, `demo` and
+`export` while preserving completed WAVs with matching checksums. Resume in
+the original environment or explicitly replace affected recordings with
+`repair` and `adopt`, or `retry`. Unadopted candidates need their original backend.
+
+MLX-Audio 0.6.10 can reuse 0.6.9 audio from `mlx-qwen3-pcm16-v3` when the
+inputs, immutable Hub revision and WAV checksum match. Local model paths
+lack a recorded revision. Existing demo approvals carry over when their sampled
+inputs and immutable model revisions still match. The export manifest marks
+reuse under `source.cache_reuse`.
 
 If an expressive plan, an existing emotion, or a saved instruction requires an
 unsupported control, the CLI returns `phase:capabilities`, `ready:false`, affected
@@ -141,8 +148,7 @@ An unknown model cannot be made compatible by selecting skip.
 Switching Base to CustomVoice also needs a preset speaker and removal of reference
 fields. Changes invalidate affected audio and demo approval; a new demo must be
 approved when the plan requires it. Existing projects need no schema migration.
-Previously valid explicit policies are retained. The MLX adapter version changes,
-so older MLX audio is regenerated on the next run; history keeps its original files.
+Previously valid explicit policies are retained.
 
 ## Command adapter contract
 

@@ -551,7 +551,7 @@ After import, the source is fixed in `source.txt`, and its hash is checked when 
 
 To use the same voices for your next book, reuse the `voices` configuration approach and reference recordings, but still discover and confirm the new book's own characters. Export the new book's discovered characters first, add the voice configurations you want to reuse to that complete table, and map each character again. raradio currently has no cross-book character library or automatic recognition that a character is the same person from a previous book.
 
-Audio caches belong to a single working directory; reuse across books or new projects is not guaranteed. Changing voice configuration, reference audio, character attribution, or emotion changes the generation input for affected segments. A backend version change also triggers revalidation and generation. However, replacing weights in place under the same model ID or absolute path leaves the name unchanged, so the program cannot detect the new weights from that name alone. When comparing models, use model identifiers or directories that distinguish versions, and keep configuration records.
+Audio caches belong to a single working directory; reuse across books or new projects is not guaranteed. Changing voice configuration, reference audio, character attribution, or emotion changes the generation input for affected segments. If the backend version or model revision change is unverified, generation stops when it finds a completed recording with a matching WAV checksum. Resume in the original environment, or explicitly replace affected recordings with `repair` and `adopt`, or `retry`. Replacing weights in place under the same local path leaves the name unchanged; the program cannot detect the new weights from that name alone. When comparing models, use model identifiers or directories that distinguish versions, and keep configuration records.
 
 ## Move the project to another machine
 
@@ -585,7 +585,7 @@ sh run.sh run work/my-book --limit 3
 sh run.sh review work/my-book
 ```
 
-Keeping the same dependencies, configuration, and models helps reuse existing audio. Changing a model path is a configuration change and may cause relevant segments to be regenerated; backend version changes can do the same. A successful copy does not verify synthesis in the new environment. Listen to some newly generated samples before continuing production.
+Keeping the same dependencies, configuration, and models helps reuse existing audio. Changing a model path edits the voice configuration and may cause affected segments to be regenerated. If the runtime reports a version mismatch for existing audio, restore the original environment or explicitly choose which recordings to replace. Listen to some newly generated samples before continuing production.
 
 ## Change text models, TTS models, and runtime backends
 

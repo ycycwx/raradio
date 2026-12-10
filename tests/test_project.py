@@ -305,26 +305,27 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(len(backend.calls), 2)
         self.assertTrue(project.export(self.base / "export", backends={"tone": backend})[0].exists())
 
-    def test_limited_backend_upgrade_invalidates_all_old_audio_before_generation(self):
+    def test_limited_backend_upgrade_preserves_accepted_audio_until_explicit_retry(self):
         class NewBackend(WaveBackend):
             version = "new-backend-v2"
 
-        project = self.ready("灯还亮着。\n雨已经停了。")
+        project = self.ready("灯还亮着。\n雨已经停了。\n门关上了。\n风吹过树梢。")
         project.run(backends={"tone": WaveBackend(silent=True)}, max_attempts=1)
         for segment in project.review():
             project.accept_audio(segment["id"])
+        project.retry(project.segments()[0]["id"])
+        before = project.segments()
+        (project.root / before[1]["audio_path"]).unlink()
         backend = NewBackend()
-        result = project.run(backends={"tone": backend}, limit=1, max_attempts=1)
-        self.assertEqual(result["remaining"], 1)
-        self.assertEqual(len(backend.calls), 1)
-        pending = project.segments()[1]
-        self.assertEqual(pending["status"], "READY")
-        self.assertEqual(pending["attempts"], 0)
-        self.assertEqual(pending["accepted"], 0)
-        self.assertEqual(pending["qa"], {})
-        self.assertIsNone(pending["audio_path"])
-        self.assertEqual(project.run(backends={"tone": backend}, limit=1, max_attempts=1)["remaining"], 0)
-        self.assertEqual(len(backend.calls), 2)
+        with self.assertRaisesRegex(ValueError, "model or backend changed"):
+            project.run(backends={"tone": backend}, limit=1, max_attempts=1)
+        self.assertEqual(project.segments(), before)
+        self.assertEqual(backend.calls, [])
+        self.assertEqual([row["accepted"] for row in before[1:]], [1, 1, 1])
+        for row in before[2:]:
+            project.retry(row["id"])
+        self.assertEqual(project.run(backends={"tone": backend}, max_attempts=1)["remaining"], 0)
+        self.assertEqual(len(backend.calls), 4)
         self.assertTrue(project.export(self.base / "export", backends={"tone": backend})[0].exists())
 
     def test_quality_retry_uses_a_new_recorded_seed(self):
@@ -410,6 +411,7 @@ class ProjectTests(unittest.TestCase):
 
         project = self.ready("灯还亮着。")
         project.run(backends={"tone": WaveBackend()})
+        project.retry(project.segments()[0]["id"])
         project.run(backends={"tone": NewBackend(failures=10)}, max_attempts=1)
         unconfirmed = cast()
         unconfirmed["characters"]["narrator"]["confirmed"] = False

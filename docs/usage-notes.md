@@ -50,7 +50,7 @@ Memory requirements depend on the model, quantization, input length, and concurr
 2. Keep `source.txt`, `project.json`, `cast.json`, `state.sqlite3`, `voices/`, and `audio/`. Copying only exported WAV files lets you keep listening but cannot restore per-segment generation state.
 3. Install raradio and the optional backends needed on the target machine, and prepare the models previously used. Model caches and Python virtual environments are not part of the book project.
 4. Check model identifiers in the voice configuration. Update absolute model paths for the new machine; reference audio within the project already uses relative paths.
-5. Inspect the status first, then run a small generation check. Valid caches are reused; changes to model configuration or backend versions change affected generation fingerprints and require regeneration followed by validation.
+5. Inspect the status first, then run a small generation check. Matching recordings are reused. If a model revision or backend version change is unverified and a completed recording still passes its WAV checksum, generation stops and preserves that recording. Restore the prior environment or explicitly replace and verify the affected recordings.
 
 Project write locking depends on POSIX `fcntl` and has no native Windows implementation yet; the MLX voice backend targets macOS / Apple Silicon. Copying data does not give every target operating system the same backend support. Keeping the same source, voice configuration, reference audio, and model versions across machines helps work continue, but sample listening is still advisable after changing the runtime environment.
 

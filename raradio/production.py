@@ -86,15 +86,18 @@ def demo_current(project, demo, model_revisions=None):
     if not demo or demo.get('cast_hash') != _hash(project.casting()):
         return False
     try:
-        return demo.get('inputs') == _demo_inputs(project, demo.get('samples', []), model_revisions)
+        samples = demo.get('samples', [])
+        revisions = {} if model_revisions is None else model_revisions
+        return (demo.get('inputs') == _demo_inputs(project, samples, revisions)
+                or demo.get('inputs') == _demo_inputs(project, samples, revisions, use_predecessor=True))
     except (ValueError, OSError):
         return False
 
 
-def _demo_inputs(project, samples, model_revisions):
+def _demo_inputs(project, samples, model_revisions, *, use_predecessor=False):
     from .backends import get_backend
     from .capabilities import resolve_revision
-    cast, digests, versions = project.casting(), {}, {}
+    cast, digests, backends = project.casting(), {}, {}
     model_revisions = {} if model_revisions is None else model_revisions
     ids = {sample['id'] for sample in samples}
     inputs = []
@@ -105,10 +108,14 @@ def _demo_inputs(project, samples, model_revisions):
         voice = project._voice(segment, cast)
         if voice is None:
             raise ValueError('A demo voice is no longer configured')
-        if voice.backend not in versions:
-            versions[voice.backend] = get_backend(voice.backend).version
-        identity = (row['id'], project._input_key(segment, voice, digests), versions[voice.backend])
+        if voice.backend not in backends:
+            backends[voice.backend] = get_backend(voice.backend)
+        backend = backends[voice.backend]
         revision = resolve_revision(voice, model_revisions)
+        version = backend.version
+        if use_predecessor and revision:
+            version = getattr(backend, 'cache_predecessor', None) or version
+        identity = (row['id'], project._input_key(segment, voice, digests), version)
         inputs.append((*identity, revision) if revision else identity)
     if len(inputs) != len(ids) or not ids:
         raise ValueError('Demo samples are missing')

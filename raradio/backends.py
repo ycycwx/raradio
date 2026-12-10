@@ -82,6 +82,10 @@ class MlxBackend:
     segments without keeping every cast model in GPU memory simultaneously.
     """
 
+    _cache_predecessors = {
+        "mlx-qwen3-pcm16-v3/mlx-audio-0.6.10": "mlx-qwen3-pcm16-v3/mlx-audio-0.6.9",
+    }
+
     def __init__(self) -> None:
         self._model = None
         self._model_path = None
@@ -92,6 +96,10 @@ class MlxBackend:
         except metadata.PackageNotFoundError:
             package_version = "not-installed"
         self.version = f"mlx-qwen3-pcm16-v3/mlx-audio-{package_version}"
+
+    @property
+    def cache_predecessor(self):
+        return self._cache_predecessors.get(self.version)
 
     @staticmethod
     def inspect_model(model):

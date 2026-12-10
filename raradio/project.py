@@ -258,7 +258,7 @@ class BookProject:
             inputs["render_settings"] = settings
         return hashlib.sha256(_json(inputs).encode()).hexdigest()
 
-    def _refresh(self, db, cast):
+    def _refresh(self, db, cast, *, commit=True):
         reference_digests = {}
         for row in list(db.execute("SELECT * FROM segments ORDER BY position")):
             segment = Segment(**json.loads(row["payload"]))
@@ -286,7 +286,8 @@ class BookProject:
                         db.execute("UPDATE segments SET status='DONE', issue='' WHERE id=?", (row["id"],))
                 else:
                     db.execute("UPDATE segments SET status='READY', attempts=0, issue='' WHERE id=?", (row["id"],))
-        db.commit()
+        if commit:
+            db.commit()
 
     def configure(self, cast, base_dir=None, expected_cast_hash=None):
         """Replace the reviewed cast; copy reference media into the portable project."""
@@ -456,6 +457,16 @@ class BookProject:
             identity += "/model-revision:" + model_revision
         return hashlib.sha256(identity.encode()).hexdigest()
 
+    def _cached_backend_version(self, row, backend, revision):
+        if row["fingerprint"] == self._render_fingerprint(row["input_key"], backend.version, revision):
+            return backend.version
+        # An old local path has no recorded model revision to verify.
+        predecessor = getattr(backend, "cache_predecessor", None)
+        if (revision and predecessor
+                and row["fingerprint"] == self._render_fingerprint(row["input_key"], predecessor, revision)):
+            return predecessor
+        return None
+
     def run(self, backends=None, limit=None, max_attempts=3, on_event=None, segment_ids=None, _demo=False):
         from .audio import inspect_wav
         from .backends import get_backend
@@ -472,20 +483,26 @@ class BookProject:
             if not _demo:
                 check_demo(self, model_revisions)
             cast = self.casting()
-            self._refresh(db, cast)
             with db:
+                self._refresh(db, cast, commit=False)
                 db.execute("UPDATE segments SET status='READY',attempts=MAX(0,attempts-1) WHERE status='GENERATING'")
-                # A generation limit must not leave stale caches claiming DONE.
-                # Validate every completed segment before attempting any new audio.
-                for row in list(db.execute("SELECT * FROM segments WHERE status='DONE' ORDER BY position")):
+                stale = []
+                for row in db.execute("SELECT * FROM segments WHERE status='DONE' ORDER BY position").fetchall():
                     profile = self._voice(Segment(**json.loads(row["payload"])), cast)
                     if profile.backend not in instances:
                         instances[profile.backend] = get_backend(profile.backend)
-                    fingerprint = self._render_fingerprint(
-                        row["input_key"], instances[profile.backend].version, resolve_revision(profile, model_revisions))
-                    if row["fingerprint"] != fingerprint or not self._valid_audio(row):
+                    backend = instances[profile.backend]
+                    revision = resolve_revision(profile, model_revisions)
+                    if not self._valid_audio(row):
                         db.execute("""UPDATE segments SET status='READY',fingerprint=NULL,
                             audio_path=NULL,audio_sha=NULL,attempts=0,issue='',qa='{}',accepted=0 WHERE id=?""", (row["id"],))
+                    elif self._cached_backend_version(row, backend, revision) is None:
+                        stale.append(row["id"])
+                if stale:
+                    raise ValueError(
+                        "Cannot generate: model or backend changed for " + ", ".join(stale)
+                        + ". Restore the previous model/backend, or explicitly replace these recordings with retry or repair --adopt."
+                    )
             for row in list(db.execute("SELECT * FROM segments WHERE status='READY' ORDER BY position")):
                 if segment_ids is not None and row['id'] not in segment_ids:
                     continue
@@ -559,6 +576,7 @@ class BookProject:
         cast = self.casting()
         instances = dict(backends or {})
         model_revisions = {}
+        reuse = {}
         self._refresh(db, cast)
         for row in db.execute("SELECT * FROM segments"):
             if row["status"] != "DONE" or not self._valid_audio(row):
@@ -566,11 +584,21 @@ class BookProject:
             profile = self._voice(Segment(**json.loads(row["payload"])), cast)
             if profile.backend not in instances:
                 instances[profile.backend] = get_backend(profile.backend)
-            fingerprint = self._render_fingerprint(
-                row["input_key"], instances[profile.backend].version, resolve_revision(profile, model_revisions))
-            if row["fingerprint"] != fingerprint:
-                raise ValueError(f"Cannot export: model or backend changed for {row['id']}; run generation to refresh")
-        paths = export_chapters(self.segments(), self.root, Path(destination), pause_ms=pause_ms)
+            backend = instances[profile.backend]
+            revision = resolve_revision(profile, model_revisions)
+            cached = self._cached_backend_version(row, backend, revision)
+            if cached is None:
+                raise ValueError(
+                    f"Cannot export: model or backend changed for {row['id']}. "
+                    "Restore the previous model/backend, or explicitly replace the recording with retry or repair --adopt."
+                )
+            if cached != backend.version:
+                reuse[row["id"]] = {"backend_version": cached, "model_revision": revision}
+        segments = self.segments()
+        for segment in segments:
+            if segment["id"] in reuse:
+                segment["cache_reuse"] = reuse[segment["id"]]
+        paths = export_chapters(segments, self.root, Path(destination), pause_ms=pause_ms)
         from .production import exists, put
         if exists(db):
             manifest = json.loads((Path(destination) / 'manifest.json').read_text(encoding='utf-8'))

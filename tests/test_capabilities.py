@@ -50,12 +50,13 @@ class CapabilityTests(unittest.TestCase):
         return code, json.loads(output.getvalue()) if output.getvalue() else {}, errors.getvalue()
 
     @contextmanager
-    def runtime(self):
+    def runtime(self, *, silent_text=None):
         requests = []
 
         def generate(**request):
             requests.append(request)
-            return iter([generation_result([0, .25, -.25] * 8000)])
+            samples = [0, 0, 0] if request['text'] == silent_text else [0, .25, -.25]
+            return iter([generation_result(samples * 8000)])
 
         config = json.loads((self.model / 'config.json').read_text())
         model = SimpleNamespace(model_type='qwen3_tts', sample_rate=24000,
@@ -254,7 +255,7 @@ class CapabilityTests(unittest.TestCase):
         self.assertEqual(requested_revisions, [revision])
 
     @contextmanager
-    def changing_hub_revision(self):
+    def changing_hub_revision(self, *, silent_text=None):
         hub = self.root / 'hub'
         repo = hub / 'models--example--mutable-model'
         ref = repo / 'refs/main'
@@ -269,7 +270,7 @@ class CapabilityTests(unittest.TestCase):
         cast = self.project.casting()
         cast['voices']['reader']['model'] = 'example/mutable-model'
         self.project.configure(cast)
-        with patch.dict('os.environ', {'HF_HUB_CACHE': str(hub), 'HF_HUB_OFFLINE': '1'}), self.runtime() as requests:
+        with patch.dict('os.environ', {'HF_HUB_CACHE': str(hub), 'HF_HUB_OFFLINE': '1'}), self.runtime(silent_text=silent_text) as requests:
             yield ref, requests
 
     def test_injected_renderer_receives_inspected_model_before_synthesis(self):
@@ -290,17 +291,23 @@ class CapabilityTests(unittest.TestCase):
             result = self.project.run(backends={'mlx': PinnedRenderer()})
         self.assertEqual(result['remaining'], 0)
 
-    def test_hub_revision_change_invalidates_only_affected_audio(self):
+    def test_hub_revision_change_requires_explicit_replacement_of_affected_audio(self):
         with self.changing_hub_revision() as (ref, requests):
             self.assertEqual(self.project.run()['remaining'], 0)
             before = self.project.segments()
             self.project.export(self.root / 'out')
             ref.write_text('b' * 40)
             with self.subTest('export rejects old audio'):
-                with self.assertRaisesRegex(ValueError, 'run generation'):
+                with self.assertRaisesRegex(ValueError, 'model or backend changed'):
                     self.project.export(self.root / 'out')
 
             requests.clear()
+            with self.assertRaisesRegex(ValueError, 'model or backend changed'):
+                self.project.run()
+            self.assertEqual(self.project.segments(), before)
+            self.assertFalse(requests)
+            for row in before[1:]:
+                self.project.retry(row['id'])
             self.assertEqual(self.project.run()['remaining'], 0)
             after = self.project.segments()
             self.assertEqual(after[0], before[0])
@@ -327,10 +334,112 @@ class CapabilityTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'approve a demo'):
                     self.project.run()
             self.assertFalse(requests)
+            for row in self.project.segments()[1:]:
+                if row['status'] == 'DONE':
+                    self.project.retry(row['id'])
             self.assertFalse(prod.demo()['approved'])
             self.assertTrue(requests)
             prod.approve_demo()
             self.assertEqual(self.project.run()['remaining'], 0)
+
+    def test_approved_demo_and_adopted_audio_survive_a_compatible_mlx_upgrade(self):
+        prod = Production(self.project)
+        prod.plan({'mode': 'expressive', 'demo_segments': 2})
+        with self.changing_hub_revision() as (ref, requests):
+            with patch('raradio.backends.metadata.version', return_value='0.6.9'):
+                prod.demo()
+                prod.approve_demo()
+                self.project.run()
+                segment = self.project.segments()[-1]['id']
+                candidate = prod.repair(segment, reading_text='灯还亮着呢。', seed=17, adopt=True)
+            before = self.project.segments()
+            self.assertEqual(before[-1]['audio_sha'], candidate['sha256'])
+            requests.clear()
+
+            with patch('raradio.backends.metadata.version', return_value='0.6.10'):
+                self.assertEqual(self.project.run(limit=1)['remaining'], 0)
+                self.assertEqual(self.project.segments(), before)
+                self.assertEqual(requests, [])
+                self.project.export(self.root / 'upgraded-export')
+                ref.write_text('b' * 40)
+                with self.assertRaisesRegex(ValueError, 'approve a demo'):
+                    self.project.run(limit=1)
+                self.assertEqual(self.project.segments(), before)
+
+    def test_mlx_upgrade_reuses_verified_hub_audio_for_export_and_limited_run(self):
+        with self.changing_hub_revision(silent_text='窗外下着雨。') as (ref, requests):
+            with patch('raradio.backends.metadata.version', return_value='0.6.9'):
+                self.project.run(max_attempts=1)
+                accepted = self.project.review()[0]
+                self.assertIn('silence', accepted['issue'])
+                self.project.accept_audio(accepted['id'])
+                before = self.project.segments()
+                old_export = self.root / 'old'
+                self.project.export(old_export)
+            requests.clear()
+            with patch('raradio.backends.metadata.version', return_value='0.6.10'):
+                new_export = self.root / 'new'
+                self.project.export(new_export)
+                self.assertEqual(self.project.segments(), before)
+                for name in ('chapter-0001.wav', 'chapter-0001.srt', 'playlist.m3u'):
+                    self.assertEqual((new_export / name).read_bytes(), (old_export / name).read_bytes())
+                manifest = json.loads((new_export / 'manifest.json').read_text())
+                exported = manifest['chapters'][0]['segments']
+                self.assertNotIn('cache_reuse', exported[0]['source'])
+                self.assertEqual(exported[1]['source']['cache_reuse']['backend_version'],
+                                 'mlx-qwen3-pcm16-v3/mlx-audio-0.6.9')
+                self.project.retry(before[-1]['id'])
+                self.assertEqual(self.project.run(limit=1)['remaining'], 0)
+                self.assertEqual(self.project.segments()[:-1], before[:-1])
+                self.assertEqual([request['text'] for request in requests], [before[-1]['text']])
+                self.assertTrue(self.project.segments()[-1]['qa']['generation']['backend_version'].endswith('0.6.10'))
+                ref.write_text('b' * 40)
+                with self.assertRaisesRegex(ValueError, 'model or backend changed'):
+                    self.project.run(limit=1)
+            with patch('raradio.backends.metadata.version', return_value='0.6.9'):
+                ref.write_text('a' * 40)
+                with self.assertRaisesRegex(ValueError, 'model or backend changed'):
+                    self.project.run(limit=1)
+
+    def test_mlx_upgrade_rejects_wav_modified_before_or_during_export(self):
+        from raradio.audio import export_chapters
+
+        with self.changing_hub_revision():
+            with patch('raradio.backends.metadata.version', return_value='0.6.9'):
+                self.project.run()
+            before = self.project.segments()
+            path = self.project.root / before[-1]['audio_path']
+            original = path.read_bytes()
+
+            def replace_wav(*args, **kwargs):
+                path.write_bytes((self.project.root / before[0]['audio_path']).read_bytes())
+                return export_chapters(*args, **kwargs)
+
+            with patch('raradio.backends.metadata.version', return_value='0.6.10'):
+                path.write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, 'audio changed'):
+                    self.project.export(self.root / 'out')
+                path.write_bytes(original)
+                with patch('raradio.audio.export_chapters', side_effect=replace_wav):
+                    with self.assertRaisesRegex(ValueError, 'audio changed'):
+                        self.project.export(self.root / 'out')
+            self.assertFalse((self.root / 'out').exists())
+
+    def test_mlx_upgrade_does_not_reuse_audio_from_unverified_local_weights(self):
+        config = self.project.casting()
+        config['voices']['reader']['emotion_mode'] = 'skip'
+        self.project.configure(config)
+        with self.runtime() as requests:
+            with patch('raradio.backends.metadata.version', return_value='0.6.9'):
+                self.project.run()
+            before = self.project.segments()
+            requests.clear()
+            with patch('raradio.backends.metadata.version', return_value='0.6.10'):
+                for action in (lambda: self.project.run(limit=1), lambda: self.project.export(self.root / 'out')):
+                    with self.assertRaisesRegex(ValueError, 'model or backend changed'):
+                        action()
+            self.assertEqual(self.project.segments(), before)
+            self.assertEqual(requests, [])
 
     def test_hub_revision_change_rejects_old_repair_candidates(self):
         with self.changing_hub_revision() as (ref, _):
@@ -349,6 +458,8 @@ class CapabilityTests(unittest.TestCase):
             adopted = self.project.segments()
             self.assertEqual(adopted[1]['audio_sha'], candidate['sha256'])
             self.assertNotEqual(adopted[1]['audio_path'], before[1]['audio_path'])
+            for row in before[2:]:
+                self.project.retry(row['id'])
             self.assertEqual(self.project.run()['remaining'], 0)
             self.assertEqual(self.project.segments()[1], adopted[1])
 

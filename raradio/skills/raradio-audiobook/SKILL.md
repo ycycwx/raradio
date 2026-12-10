@@ -106,7 +106,8 @@ distinguish analysis progress from missing voices or audio.
 Only run `approve-demo` after the user approves, or when explicitly executing an
 automated integration test and labeling that approval as test-only. Approval
 never expires into acceptance. `run` without a valid approved demo exits 1 with
-a validation message; use `advance` for the structured `phase:demo`, exit 2 gate. Casting, sampled input, model file or backend changes require another demo. The user
+a validation message; use `advance` for the structured `phase:demo`, exit 2 gate. Changes to casting or sampled inputs, and unverified model or backend changes,
+require another demo. The user
 can explicitly choose `require_demo:false` for unattended production. Continue
 ordinary ready work while uncertain segments remain pending; complete export
 still requires every segment to be done.
@@ -222,13 +223,17 @@ Run `raradio preflight work/book` after casting and before presenting a demo.
 For Qwen, it reads actual `config.json` metadata (`tts_model_type`, `tts_model_size`), not
 model-name guesses, without loading weights or a GPU. Public Hub IDs use cached
 main-revision config when available, otherwise fetch only config.json. Generation
-is pinned to the inspected immutable revision for the batch. If a later check
-resolves a different revision for the same Hub ID, regenerate affected audio and
-repair candidates. If the demo sampled that model, present a new demo for approval. With
+is pinned to the inspected immutable revision for the batch. For unverified model
+or backend changes, keep intact recordings and review decisions. Resume in the
+original environment or get approval to replace them using `repair` and `adopt`,
+or `retry`. With
 `HF_HUB_OFFLINE=1`, uncached metadata blocks; ask for an existing local snapshot
 or let the user prepare the selected model. Unknown sizes and unreadable metadata
 cannot be bypassed by skipping emotion. This check does not verify hardware,
 weight availability, inference quality or listening quality.
+
+Verified backend upgrades can reuse completed recordings and demo approvals
+when the inputs and immutable model revision match.
 
 `ready:false`, `phase:capabilities`, exit 2 is a decision gate, not a synthesis
 failure. `voices[].issues` explains affected voice IDs and `actions` supplies
