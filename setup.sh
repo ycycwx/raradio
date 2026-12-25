@@ -13,12 +13,12 @@ if [ "$#" -gt 1 ]; then
 fi
 if [ "$profile" = mlx ]; then
   if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then
-    echo 'The MLX backend requires an Apple Silicon Mac with macOS 14 or newer.' >&2
+    echo 'The MLX backend requires an Apple Silicon Mac with macOS 15 or newer.' >&2
     exit 1
   fi
   macos_version="$(sw_vers -productVersion)"
-  if [ "${macos_version%%.*}" -lt 14 ]; then
-    echo 'The locked MLX packages require macOS 14 or newer. Use core for the model-free workflow.' >&2
+  if [ "${macos_version%%.*}" -lt 15 ]; then
+    echo 'The locked MLX packages require macOS 15 or newer. Use core for the model-free workflow.' >&2
     exit 1
   fi
 fi

@@ -75,7 +75,7 @@ The setup script prompts you if `uv` is missing; on a Mac with Homebrew, you can
 
 ### Generate speech: MLX environment
 
-The current speech backend targets Apple Silicon Macs with macOS 14+ and requires access to a Metal GPU. The source setup selects Python 3.11 using `.python-version`; uv downloads it if needed. Core support for newer Python versions does not establish compatibility of every optional speech dependency. Install the project's pinned Python dependencies:
+The current speech backend targets Apple Silicon Macs with macOS 15+ and requires access to a Metal GPU. The source setup selects Python 3.11 using `.python-version`; uv downloads it if needed. Core support for newer Python versions does not establish compatibility of every optional speech dependency. Install the project's pinned Python dependencies:
 
 ```sh
 sh setup.sh mlx

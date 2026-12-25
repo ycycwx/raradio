@@ -22,7 +22,7 @@ English is the default documentation language; each page links to its Simplified
 
 ## Install and start
 
-Real speech currently requires an Apple Silicon Mac with macOS 14+ and Metal access. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), clone the repository, and run:
+Real speech currently requires an Apple Silicon Mac with macOS 15+ and Metal access. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), clone the repository, and run:
 
 ```sh
 git clone https://github.com/ycycwx/raradio.git

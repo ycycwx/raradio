@@ -6,7 +6,7 @@
 
 ## 开始前确认
 
-真实语音目前要求 Apple Silicon Mac、macOS 14 或更高版本，并且可以使用 Metal。安装 Python 包和首次下载 TTS 模型时还需要网络。原生 Windows 和 Intel Mac 暂不支持语音生成。
+真实语音目前要求 Apple Silicon Mac、macOS 15 或更高版本，并且可以使用 Metal。安装 Python 包和首次下载 TTS 模型时还需要网络。原生 Windows 和 Intel Mac 暂不支持语音生成。
 
 先[安装 uv](https://docs.astral.sh/uv/getting-started/installation/)。uv 会准备所需的 Python 版本，并在源码仓库内建立独立的 `.venv`；它不是 raradio 运行时需要常驻的服务。
 

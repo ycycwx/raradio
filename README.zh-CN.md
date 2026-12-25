@@ -22,7 +22,7 @@ raradio 的目标是：**面向喜欢终端和自动化的人，做一个容易�
 
 ## 安装并开始使用
 
-真实语音目前要求 Apple Silicon Mac、macOS 14 或更高版本，并且可以使用 Metal。先[安装 uv](https://docs.astral.sh/uv/getting-started/installation/)，克隆仓库并运行：
+真实语音目前要求 Apple Silicon Mac、macOS 15 或更高版本，并且可以使用 Metal。先[安装 uv](https://docs.astral.sh/uv/getting-started/installation/)，克隆仓库并运行：
 
 
 ```sh

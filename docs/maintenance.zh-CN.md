@@ -20,7 +20,7 @@ raradio 目前通过 GitHub 源码仓库分发，包含一个精简的标准库�
 ## 安装约定
 
 - 核心没有第三方 Python 运行依赖，需要 Python 3.11+ 与 POSIX 文件锁（`fcntl`）；原生 Windows 暂不支持。
-- 真实语音在原生 Apple Silicon macOS 上使用 `pyproject.toml` 中固定、由 `uv.lock` 锁定的 `mlx-audio[tts]` 版本。锁定环境要求 macOS 14 或更高，推荐 Python 3.11。
+- 真实语音在原生 Apple Silicon macOS 上使用 `pyproject.toml` 中固定、由 `uv.lock` 锁定的 `mlx-audio[tts]` 版本。锁定环境要求 macOS 15 或更高，推荐 Python 3.11。
 - `sh setup.sh mlx` 会先检查平台，再解析包并安装锁定环境；`sh setup.sh core` 只准备无模型流程。
 - 模型权重单独下载，不存入仓库或锁文件。依赖安装后仍需可用的 GPU/Metal 与足够内存。
 - Ollama 只有选择其分析器时才需要。当前 PCM16 单声道 WAV 流程不强制依赖 FFmpeg。
@@ -67,6 +67,10 @@ gh workflow run checks.yml --ref BRANCH -f check_mlx=true
 书籍项目另有 `schema_version`。raradio 会拒绝不支持的 schema，目前没有自动迁移。修改 schema 前应提供明确迁移方式，或说明用户需要新建工作目录。使用更新的 Alpha 版本处理已有项目前先备份。
 
 ## 兼容性与迁移说明
+
+MLX 和 MLX Metal 从 0.32.4 升至 0.33.0 后，真实语音要求 macOS 15 或更高版本。使用 macOS 14 的用户可以先升级系统再运行 `sh setup.sh mlx`，也可以继续用升级前的源码和环境合成语音。核心流程不受影响。
+
+MLX-Audio 仍为 0.6.10。输入和模型修订版本一致时，已有录音和已批准的试听仍可复用。跨 MLX 版本重新合成时，即使用相同的随机种子，声音或时长也可能变化。正在制作的书建议先生成短样，与已有录音对比试听后再续录，也可以在原环境中完成整本书。
 
 源码更新无需正式发版，也不单独维护更新日志。常规依赖升级、修复和内部重构通过 Git 历史记录。
 

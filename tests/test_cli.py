@@ -81,10 +81,22 @@ class CliTests(unittest.TestCase):
         failures = [check for check in result["checks"] if not check["ok"]]
         self.assertIn("Apple Silicon", failures[0]["hint"])
 
+    def test_mlx_doctor_rejects_macos_14_with_current_pinned_dependency(self):
+        with patch("raradio.cli.platform.system", return_value="Darwin"), \
+             patch("raradio.cli.platform.machine", return_value="arm64"), \
+             patch("raradio.cli.platform.mac_ver", return_value=("14.7.6", ("", "", ""), "")), \
+             patch("raradio.cli.importlib.metadata.version", return_value=self.pinned_mlx_audio_version()):
+            code, result, _ = self.invoke_main("doctor", "--profile", "mlx")
+        self.assertEqual(code, 1)
+        self.assertFalse(result["ready"])
+        failures = [check for check in result["checks"] if not check["ok"]]
+        self.assertEqual([check["name"] for check in failures], ["mlx_platform"])
+        self.assertIn("macOS 15", failures[0]["hint"])
+
     def test_mlx_doctor_accepts_current_pinned_dependency(self):
         with patch("raradio.cli.platform.system", return_value="Darwin"), \
              patch("raradio.cli.platform.machine", return_value="arm64"), \
-             patch("raradio.cli.platform.mac_ver", return_value=("14.0", ("", "", ""), "")), \
+             patch("raradio.cli.platform.mac_ver", return_value=("15.0", ("", "", ""), "")), \
              patch("raradio.cli.importlib.metadata.version", return_value=self.pinned_mlx_audio_version()):
             code, result, _ = self.invoke_main("doctor", "--profile", "mlx")
         self.assertEqual(code, 0)
@@ -95,7 +107,7 @@ class CliTests(unittest.TestCase):
             with self.subTest(version=version), \
                  patch("raradio.cli.platform.system", return_value="Darwin"), \
                  patch("raradio.cli.platform.machine", return_value="arm64"), \
-                 patch("raradio.cli.platform.mac_ver", return_value=("14.0", ("", "", ""), "")), \
+                 patch("raradio.cli.platform.mac_ver", return_value=("15.0", ("", "", ""), "")), \
                  patch("raradio.cli.importlib.metadata.version", return_value=version):
                 code, result, _ = self.invoke_main("doctor", "--profile", "mlx")
                 self.assertEqual(code, 1)
@@ -110,7 +122,7 @@ class CliTests(unittest.TestCase):
 
         with patch("raradio.cli.platform.system", return_value="Darwin"), \
              patch("raradio.cli.platform.machine", return_value="arm64"), \
-             patch("raradio.cli.platform.mac_ver", return_value=("14.0", ("", "", ""), "")), \
+             patch("raradio.cli.platform.mac_ver", return_value=("15.0", ("", "", ""), "")), \
              patch("raradio.cli.importlib.metadata.version", side_effect=importlib.metadata.PackageNotFoundError):
             code, result, _ = self.invoke_main("doctor", "--profile", "mlx")
         self.assertEqual(code, 1)

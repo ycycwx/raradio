@@ -77,7 +77,7 @@ sh run.sh doctor
 
 ### 要生成语音：MLX 环境
 
-当前人声后端面向 macOS 14+ 的 Apple Silicon Mac，需要可以访问 Metal GPU。源码安装通过 `.python-version` 选择 Python 3.11，缺少时由 uv 下载。核心支持更新的 Python 版本，不代表所有可选语音依赖均已兼容。安装项目固定的 Python 依赖：
+当前人声后端面向 macOS 15+ 的 Apple Silicon Mac，需要可以访问 Metal GPU。源码安装通过 `.python-version` 选择 Python 3.11，缺少时由 uv 下载。核心支持更新的 Python 版本，不代表所有可选语音依赖均已兼容。安装项目固定的 Python 依赖：
 
 ```sh
 sh setup.sh mlx
