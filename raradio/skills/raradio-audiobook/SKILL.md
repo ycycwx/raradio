@@ -232,8 +232,12 @@ or let the user prepare the selected model. Unknown sizes and unreadable metadat
 cannot be bypassed by skipping emotion. This check does not verify hardware,
 weight availability, inference quality or listening quality.
 
-Verified backend upgrades can reuse completed recordings and demo approvals
-when the inputs and immutable model revision match.
+MLX-Audio 0.6.13 can resume a book with 0.6.9 and 0.6.10 recordings when the
+inputs, immutable Hub revisions and WAV checksums match. Demo approvals
+carry over when the cast, sampled inputs and revisions still match. Check
+`source.cache_reuse` in the export manifest for each recording's original
+backend version. Local model paths lack a recorded revision. Pending repair
+candidates still require the original backend for adoption.
 
 `ready:false`, `phase:capabilities`, exit 2 is a decision gate, not a synthesis
 failure. `voices[].issues` explains affected voice IDs and `actions` supplies

@@ -8,6 +8,7 @@ concurrency against both the segment and effective voice configuration.
 from contextlib import closing
 from dataclasses import asdict, replace
 import hashlib
+from itertools import product
 import json
 import math
 from pathlib import Path
@@ -88,17 +89,16 @@ def demo_current(project, demo, model_revisions=None):
     try:
         samples = demo.get('samples', [])
         revisions = {} if model_revisions is None else model_revisions
-        return (demo.get('inputs') == _demo_inputs(project, samples, revisions)
-                or demo.get('inputs') == _demo_inputs(project, samples, revisions, use_predecessor=True))
+        return demo.get('inputs') in _demo_input_hashes(project, samples, revisions)
     except (ValueError, OSError):
         return False
 
 
-def _demo_inputs(project, samples, model_revisions, *, use_predecessor=False):
-    from .backends import get_backend
+def _demo_input_hashes(project, samples, model_revisions):
+    """Yield the current signature first, then compatible versions of the same audition."""
+    from .backends import cache_versions, get_backend
     from .capabilities import resolve_revision
-    cast, digests, backends = project.casting(), {}, {}
-    model_revisions = {} if model_revisions is None else model_revisions
+    cast, digests, versions = project.casting(), {}, {}
     ids = {sample['id'] for sample in samples}
     inputs = []
     for row in project.segments():
@@ -108,18 +108,23 @@ def _demo_inputs(project, samples, model_revisions, *, use_predecessor=False):
         voice = project._voice(segment, cast)
         if voice is None:
             raise ValueError('A demo voice is no longer configured')
-        if voice.backend not in backends:
-            backends[voice.backend] = get_backend(voice.backend)
-        backend = backends[voice.backend]
         revision = resolve_revision(voice, model_revisions)
-        version = backend.version
-        if use_predecessor and revision:
-            version = getattr(backend, 'cache_predecessor', None) or version
-        identity = (row['id'], project._input_key(segment, voice, digests), version)
-        inputs.append((*identity, revision) if revision else identity)
+        # A demo was signed with one version per backend, even when it reused older WAVs.
+        # A single unversioned model rules out older versions of that backend.
+        if voice.backend not in versions:
+            versions[voice.backend] = cache_versions(get_backend(voice.backend), revision)
+        elif not revision:
+            versions[voice.backend] = versions[voice.backend][:1]
+        inputs.append((row['id'], project._input_key(segment, voice, digests), voice.backend, revision))
     if len(inputs) != len(ids) or not ids:
         raise ValueError('Demo samples are missing')
-    return _hash(inputs)
+    for combination in product(*versions.values()):
+        selected = dict(zip(versions, combination))
+        identities = []
+        for identifier, key, backend, revision in inputs:
+            identity = (identifier, key, selected[backend])
+            identities.append((*identity, revision) if revision else identity)
+        yield _hash(identities)
 
 
 def _hash(value):
@@ -403,7 +408,7 @@ class Production:
                                                'status': r['status']} for r in samples],
                 'signature': _hash([(r['id'], r['audio_sha']) for r in samples]),
                 'cast_hash': _hash(self.project.casting())}
-        demo['inputs'] = _demo_inputs(self.project, demo['samples'], generation['model_revisions'])
+        demo['inputs'] = next(_demo_input_hashes(self.project, demo['samples'], generation['model_revisions']))
         with self.project._write() as db, db:
             put(db, 'demo', demo)
         return demo

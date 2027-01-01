@@ -458,13 +458,11 @@ class BookProject:
         return hashlib.sha256(identity.encode()).hexdigest()
 
     def _cached_backend_version(self, row, backend, revision):
-        if row["fingerprint"] == self._render_fingerprint(row["input_key"], backend.version, revision):
-            return backend.version
-        # An old local path has no recorded model revision to verify.
-        predecessor = getattr(backend, "cache_predecessor", None)
-        if (revision and predecessor
-                and row["fingerprint"] == self._render_fingerprint(row["input_key"], predecessor, revision)):
-            return predecessor
+        from .backends import cache_versions
+
+        for version in cache_versions(backend, revision):
+            if row["fingerprint"] == self._render_fingerprint(row["input_key"], version, revision):
+                return version
         return None
 
     def run(self, backends=None, limit=None, max_attempts=3, on_event=None, segment_ids=None, _demo=False):
