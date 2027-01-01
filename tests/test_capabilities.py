@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from raradio.cli import main
+from raradio.cli import _pinned_mlx_audio_version, main
 from raradio.project import BookProject
 from raradio.production import Production
 from tests.test_backends import generation_result
@@ -366,6 +366,77 @@ class CapabilityTests(unittest.TestCase):
                     self.project.run(limit=1)
                 self.assertEqual(self.project.segments(), before)
 
+    def test_pinned_mlx_resumes_a_book_with_two_recording_versions_and_an_older_demo(self):
+        prod = Production(self.project)
+        prod.plan({'mode': 'expressive', 'demo_segments': 2})
+        with self.changing_hub_revision() as (ref, requests):
+            with patch('raradio.backends.metadata.version', return_value='0.6.9'):
+                prod.demo()
+                prod.approve_demo()
+            with patch('raradio.backends.metadata.version', return_value='0.6.10'):
+                self.assertEqual(self.project.run()['remaining'], 0)
+                self.project.export(self.root / 'before')
+            before = self.project.segments()
+            requests.clear()
+            with patch('raradio.backends.metadata.version', return_value=_pinned_mlx_audio_version()):
+                self.assertEqual(self.project.run(limit=1)['remaining'], 0)
+                self.project.export(self.root / 'after')
+                self.assertEqual(self.project.segments(), before)
+                self.assertEqual(requests, [])
+                for name in ('chapter-0001.wav', 'chapter-0001.srt'):
+                    self.assertEqual((self.root / 'before' / name).read_bytes(),
+                                     (self.root / 'after' / name).read_bytes())
+                manifest = json.loads((self.root / 'after/manifest.json').read_text())
+                sources = [row['source'] for row in manifest['chapters'][0]['segments']]
+                self.assertNotIn('cache_reuse', sources[0])
+                self.assertEqual([s['cache_reuse'] for s in sources[1:]], [
+                    {'backend_version': 'mlx-qwen3-pcm16-v3/mlx-audio-0.6.9', 'model_revision': 'a' * 40},
+                    {'backend_version': 'mlx-qwen3-pcm16-v3/mlx-audio-0.6.10', 'model_revision': 'a' * 40},
+                ])
+                ref.write_text('b' * 40)
+                with self.assertRaisesRegex(ValueError, 'approve a demo'):
+                    self.project.run()
+                with self.assertRaisesRegex(ValueError, 'model or backend changed'):
+                    self.project.export(self.root / 'changed')
+
+    def test_pinned_mlx_keeps_previous_demo_approval_but_rejects_pending_repairs(self):
+        prod = Production(self.project)
+        prod.plan({'mode': 'expressive', 'demo_segments': 2})
+        with self.changing_hub_revision() as (_, requests):
+            with patch('raradio.backends.metadata.version', return_value='0.6.10'):
+                prod.demo()
+                prod.approve_demo()
+                candidate = prod.repair(self.project.segments()[1]['id'], seed=17)
+            before = self.project.segments()
+            requests.clear()
+            pinned = _pinned_mlx_audio_version()
+            with patch('raradio.backends.metadata.version', return_value=pinned):
+                with self.assertRaisesRegex(ValueError, 'Candidate backend changed'):
+                    prod.adopt(candidate['id'])
+                self.assertEqual(self.project.run(limit=1)['remaining'], 0)
+                after = self.project.segments()
+                self.assertEqual(after[:-1], before[:-1])
+                self.assertEqual([r['text'] for r in requests], [before[-1]['text']])
+                self.assertEqual(after[-1]['qa']['generation']['backend_version'],
+                                 f'mlx-qwen3-pcm16-v3/mlx-audio-{pinned}')
+
+    def test_pinned_mlx_rejects_unverified_intermediate_release(self):
+        prod = Production(self.project)
+        prod.plan({'mode': 'expressive'})
+        with self.changing_hub_revision() as (_, requests):
+            with patch('raradio.backends.metadata.version', return_value='0.6.12'):
+                prod.demo()
+                prod.approve_demo()
+            before = self.project.segments()
+            requests.clear()
+            with patch('raradio.backends.metadata.version', return_value=_pinned_mlx_audio_version()):
+                with self.assertRaisesRegex(ValueError, 'approve a demo'):
+                    self.project.run()
+                with self.assertRaisesRegex(ValueError, 'model or backend changed'):
+                    self.project.export(self.root / 'out')
+            self.assertEqual(self.project.segments(), before)
+            self.assertEqual(requests, [])
+
     def test_mlx_upgrade_reuses_verified_hub_audio_for_export_and_limited_run(self):
         with self.changing_hub_revision(silent_text='窗外下着雨。') as (ref, requests):
             with patch('raradio.backends.metadata.version', return_value='0.6.9'):
@@ -415,7 +486,7 @@ class CapabilityTests(unittest.TestCase):
                 path.write_bytes((self.project.root / before[0]['audio_path']).read_bytes())
                 return export_chapters(*args, **kwargs)
 
-            with patch('raradio.backends.metadata.version', return_value='0.6.10'):
+            with patch('raradio.backends.metadata.version', return_value=_pinned_mlx_audio_version()):
                 path.write_bytes(b'changed')
                 with self.assertRaisesRegex(ValueError, 'audio changed'):
                     self.project.export(self.root / 'out')
@@ -434,7 +505,7 @@ class CapabilityTests(unittest.TestCase):
                 self.project.run()
             before = self.project.segments()
             requests.clear()
-            with patch('raradio.backends.metadata.version', return_value='0.6.10'):
+            with patch('raradio.backends.metadata.version', return_value=_pinned_mlx_audio_version()):
                 for action in (lambda: self.project.run(limit=1), lambda: self.project.export(self.root / 'out')):
                     with self.assertRaisesRegex(ValueError, 'model or backend changed'):
                         action()

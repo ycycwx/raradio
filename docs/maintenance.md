@@ -70,7 +70,9 @@ Book projects have their own `schema_version`. raradio rejects unsupported schem
 
 The move from MLX and MLX Metal 0.32.4 to 0.33.0 raises the minimum macOS version for speech to 15. On macOS 14, upgrade macOS before running `sh setup.sh mlx`, or keep using the previous checkout for speech. The core workflow is unchanged.
 
-MLX-Audio stays at 0.6.10. Existing recordings and approved demos can still be reused when the inputs and model revision match. A fresh render with the same seed can sound different or change duration across MLX versions. For a book in progress, compare a short sample with existing audio before continuing, or finish the book in the original environment.
+After updating the source, run `sh setup.sh mlx` to install MLX-Audio 0.6.13. You can resume the same work directory with recordings from 0.6.9, 0.6.10 or both. Reuse requires matching synthesis inputs, an unchanged immutable Hub revision and a valid WAV checksum. Approved demos carry over when the cast, sampled inputs and immutable model revisions still match. No project conversion is needed.
+
+For local model paths without a recorded revision or pending repair candidates, keep the original environment available. Fresh renders can sound different or change duration even with the same seed. Compare a short sample with existing audio before continuing a book, or finish it in the original environment.
 
 Source updates do not require a formal release or a separate changelog. Git history records routine dependency updates, fixes, and internal refactoring.
 

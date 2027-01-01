@@ -115,11 +115,12 @@ An unverified backend or model revision change blocks `run`, `demo` and
 the original environment or explicitly replace affected recordings with
 `repair` and `adopt`, or `retry`. Unadopted candidates need their original backend.
 
-MLX-Audio 0.6.10 can reuse 0.6.9 audio from `mlx-qwen3-pcm16-v3` when the
-inputs, immutable Hub revision and WAV checksum match. Local model paths
-lack a recorded revision. Existing demo approvals carry over when their sampled
-inputs and immutable model revisions still match. The export manifest marks
-reuse under `source.cache_reuse`.
+MLX-Audio 0.6.13 can reuse `mlx-qwen3-pcm16-v3` recordings from 0.6.9 and
+0.6.10 in the same book when the inputs, immutable Hub revision and WAV
+checksum match. Local model paths lack a recorded revision. Existing demo
+approvals carry over when the cast, sampled inputs and immutable model
+revisions still match. The export manifest records the original backend
+version and model revision for each reused segment under `source.cache_reuse`.
 
 If an expressive plan, an existing emotion, or a saved instruction requires an
 unsupported control, the CLI returns `phase:capabilities`, `ready:false`, affected

@@ -96,10 +96,11 @@ sh run.sh export work/chapter --output output/chapter
 保留 WAV 校验仍匹配的已完成录音。可以恢复原环境，或用 `repair` 与 `adopt`，
 或用 `retry` 明确替换受影响的录音。尚未采用的修订候选仍需用原后端采用。
 
-合成输入、不可变的 Hub revision 和 WAV 校验均匹配时，MLX-Audio 0.6.10
-可以复用 `mlx-qwen3-pcm16-v3` 在 0.6.9 下生成的录音。本地模型路径缺少已记录的
-revision。试听样本的输入和不可变模型 revision 均匹配时，原有试听确认继续有效。
-导出清单在 `source.cache_reuse` 中标注来源。
+合成输入、不可变的 Hub revision 和 WAV 校验均匹配时，MLX-Audio 0.6.13
+可以在同一本书中复用 `mlx-qwen3-pcm16-v3` 在 0.6.9 和 0.6.10 下生成的录音。
+本地模型路径缺少已记录的 revision。配音配置、试听样本的输入和不可变模型 revision
+均匹配时，原有试听确认继续有效。导出清单在每个复用片段的 `source.cache_reuse`
+中记录原后端版本和模型 revision。
 
 如果 expressive 计划、已有情绪或保存的指令需要不支持的控制，CLI 返回
 `phase:capabilities`、`ready:false`、受影响的 `voices[].issues` 和 `actions`，退出码为 2，

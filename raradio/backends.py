@@ -23,6 +23,12 @@ class Backend(Protocol):
     ) -> None: ...
 
 
+def cache_versions(backend: Backend, revision: str | None) -> tuple[str, ...]:
+    """Prefer the current version. Local paths lack a revision to verify across upgrades."""
+    previous = getattr(backend, "cache_predecessors", ()) if revision else ()
+    return (backend.version, *previous)
+
+
 def _validate_input(text: str, voice: VoiceProfile) -> None:
     if not text.strip():
         raise ValueError("Synthesis text must not be empty")
@@ -82,8 +88,13 @@ class MlxBackend:
     segments without keeping every cast model in GPU memory simultaneously.
     """
 
+    # Each release explicitly lists the versions it can reuse, including mixed books.
     _cache_predecessors = {
-        "mlx-qwen3-pcm16-v3/mlx-audio-0.6.10": "mlx-qwen3-pcm16-v3/mlx-audio-0.6.9",
+        "mlx-qwen3-pcm16-v3/mlx-audio-0.6.10": ("mlx-qwen3-pcm16-v3/mlx-audio-0.6.9",),
+        "mlx-qwen3-pcm16-v3/mlx-audio-0.6.13": (
+            "mlx-qwen3-pcm16-v3/mlx-audio-0.6.10",
+            "mlx-qwen3-pcm16-v3/mlx-audio-0.6.9",
+        ),
     }
 
     def __init__(self) -> None:
@@ -98,8 +109,8 @@ class MlxBackend:
         self.version = f"mlx-qwen3-pcm16-v3/mlx-audio-{package_version}"
 
     @property
-    def cache_predecessor(self):
-        return self._cache_predecessors.get(self.version)
+    def cache_predecessors(self):
+        return self._cache_predecessors.get(self.version, ())
 
     @staticmethod
     def inspect_model(model):
