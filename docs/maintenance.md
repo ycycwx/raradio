@@ -20,7 +20,7 @@ raradio is currently distributed as a GitHub source checkout. It has a small sta
 ## Installation contract
 
 - Core has no third-party Python runtime dependencies. It needs Python 3.11+ and POSIX locking (`fcntl`); native Windows is not supported.
-- Real speech uses the `mlx-audio[tts]` version pinned in `pyproject.toml` and resolved in `uv.lock` on native Apple Silicon macOS. The locked environment requires macOS 14 or newer and recommends Python 3.11.
+- Real speech uses the `mlx-audio[tts]` version pinned in `pyproject.toml` and resolved in `uv.lock` on native Apple Silicon macOS. The locked environment requires macOS 15 or newer and recommends Python 3.11.
 - `sh setup.sh mlx` checks the platform before resolving packages and installs the locked environment. `sh setup.sh core` prepares only the model-free workflow.
 - Model weights are separate downloads and are not stored in the repository or lockfile. GPU/Metal access and sufficient memory still matter after dependency installation.
 - Ollama is optional and only used when selected for analysis. FFmpeg is optional for the existing PCM16 mono WAV workflow.
@@ -67,6 +67,10 @@ Replace `BRANCH` with the branch name. Selecting `check_mlx` runs only the Apple
 Book projects have their own `schema_version`. raradio rejects unsupported schemas and has no automatic migration yet. Before changing the schema, provide an explicit migration path or state that users need a new work directory. Back up an existing project before trying a newer Alpha revision.
 
 ## Compatibility and migration notes
+
+The move from MLX and MLX Metal 0.32.4 to 0.33.0 raises the minimum macOS version for speech to 15. On macOS 14, upgrade macOS before running `sh setup.sh mlx`, or keep using the previous checkout for speech. The core workflow is unchanged.
+
+MLX-Audio stays at 0.6.10. Existing recordings and approved demos can still be reused when the inputs and model revision match. A fresh render with the same seed can sound different or change duration across MLX versions. For a book in progress, compare a short sample with existing audio before continuing, or finish the book in the original environment.
 
 Source updates do not require a formal release or a separate changelog. Git history records routine dependency updates, fixes, and internal refactoring.
 

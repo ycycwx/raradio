@@ -43,7 +43,7 @@ from unittest.mock import patch
 from raradio.cli import main
 with patch("raradio.cli.platform.system", return_value="Darwin"), \\
      patch("raradio.cli.platform.machine", return_value="arm64"), \\
-     patch("raradio.cli.platform.mac_ver", return_value=("14.0", ("", "", ""), "")), \\
+     patch("raradio.cli.platform.mac_ver", return_value=("15.0", ("", "", ""), "")), \\
      patch("raradio.cli.importlib.metadata.version", return_value={installed!r}):
     raise SystemExit(main(["doctor", "--profile", {profile!r}]))
 '''

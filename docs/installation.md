@@ -6,7 +6,7 @@ The supported installation path is a GitHub source checkout. For most people the
 
 ## Before you start
 
-Real speech currently requires an Apple Silicon Mac with macOS 14 or later and Metal access. You also need network access for Python packages and the first TTS model download. Native Windows and Intel Macs are not supported for speech generation yet.
+Real speech currently requires an Apple Silicon Mac with macOS 15 or later and Metal access. You also need network access for Python packages and the first TTS model download. Native Windows and Intel Macs are not supported for speech generation yet.
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/). uv prepares the requested Python version and an isolated `.venv` inside the checkout; it is not a raradio runtime service.
 

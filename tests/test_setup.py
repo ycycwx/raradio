@@ -39,12 +39,20 @@ class SetupTests(unittest.TestCase):
 
     def test_mlx_rejects_old_macos_before_installing_packages(self):
         self.executable("uname", 'case "$1" in -s) echo Darwin;; -m) echo arm64;; esac')
-        self.executable("sw_vers", "echo 13.7.6")
+        self.executable("sw_vers", "echo 14.7.6")
         self.executable("uv", 'touch sync-attempted; exit 77')
         result = self.run_setup("mlx")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("macOS 14", result.stderr)
+        self.assertIn("macOS 15", result.stderr)
         self.assertFalse((self.root / "sync-attempted").exists())
+
+    def test_mlx_starts_locked_install_on_macos_15(self):
+        self.executable("uname", 'case "$1" in -s) echo Darwin;; -m) echo arm64;; esac')
+        self.executable("sw_vers", "echo 15.0")
+        self.executable("uv", 'echo "$@"; exit 77')
+        result = self.run_setup("mlx")
+        self.assertEqual(result.returncode, 77, result.stderr)
+        self.assertEqual(result.stdout.strip(), "sync --locked --extra mlx")
 
     def test_mlx_rejects_unsupported_hardware_before_install(self):
         self.executable("uname", 'case "$1" in -s) echo Linux;; -m) echo x86_64;; esac')

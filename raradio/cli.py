@@ -149,9 +149,9 @@ def _doctor(profile="core", base_url="http://localhost:11434", model="qwen3:14b"
         macos = platform.mac_ver()[0] if data["platform"] == "Darwin" else ""
         data["macos"] = macos
         supported = (data["platform"] == "Darwin" and data["architecture"] == "arm64"
-                     and bool(macos) and int(macos.split(".")[0]) >= 14)
+                     and bool(macos) and int(macos.split(".")[0]) >= 15)
         check("mlx_platform", supported, f"{data['platform']} {macos} {data['architecture']}",
-              "Use an Apple Silicon Mac with macOS 14 or later and Metal GPU access; core workflows also work on Linux.")
+              "Use an Apple Silicon Mac with macOS 15 or later and Metal GPU access. Core workflows also work on Linux.")
         try:
             expected = _pinned_mlx_audio_version()
         except (OSError, ValueError, KeyError, TypeError, importlib.metadata.PackageNotFoundError) as exc:
